@@ -1,14 +1,13 @@
 import path from "node:path";
-import os from "node:os";
 import fs from "fs-extra";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { parse as parseYaml } from "yaml";
 import type { Workflow, WorkflowTrigger } from "../types.js";
 import { resolveEntry } from "../registry-manager/index.js";
 import { isGitHubRef, parseGitHubRef, resolveGitHubWorkflow } from "../github-resolver/index.js";
+import type { GitHubRef } from "../github-resolver/index.js";
 import { resolveLinked } from "../link-manager/index.js";
 
 const WORKFLOW_FILES = ["workflow.yaml", "workflow.yml"];
-const CACHE_DIR = path.join(os.homedir(), ".xo", "cache", "registry");
 
 function parseWorkflow(content: string): Workflow {
   return parseYaml(content) as Workflow;
@@ -32,50 +31,31 @@ async function loadFromDir(dir: string, trigger?: WorkflowTrigger): Promise<Work
   return null;
 }
 
-function toRawBase(githubUrl: string, subpath?: string): string {
-  const repoPath = githubUrl.startsWith("https://github.com/")
-    ? githubUrl.replace("https://github.com/", "")
-    : githubUrl;
-  const base = `https://raw.githubusercontent.com/${repoPath}/main`;
-  return subpath ? `${base}/${subpath}` : base;
+function parseGitHubUrl(url: string): { owner: string; repo: string } | null {
+  const match = url.match(/^(?:https?:\/\/)?github\.com\/([^/]+)\/([^/\s]+?)(?:\.git)?(?:\/.*)?$/);
+  if (!match) return null;
+  return { owner: match[1]!, repo: match[2]! };
 }
 
 async function fetchFromRegistryEntry(
   url: string,
   subpath: string | undefined,
-  name: string,
   trigger: WorkflowTrigger | undefined,
 ): Promise<{ workflow: Workflow; dir: string } | null> {
-  const rawBase = toRawBase(url, subpath);
-  const token = process.env["XO_GITHUB_TOKEN"];
-  const headers: Record<string, string> = token ? { Authorization: `token ${token}` } : {};
+  const parsed = parseGitHubUrl(url);
+  if (!parsed) return null;
 
-  const candidates: string[] = [];
-  if (trigger) {
-    candidates.push(`${rawBase}/workflows/${trigger}.yaml`, `${rawBase}/workflows/${trigger}.yml`);
-  }
-  candidates.push(`${rawBase}/workflow.yaml`, `${rawBase}/workflow.yml`);
+  const ref: GitHubRef = {
+    owner: parsed.owner,
+    repo: parsed.repo,
+    subpath,
+    ref: "main",
+    isMutable: true,
+  };
 
-  for (const fileUrl of candidates) {
-    try {
-      const res = await fetch(fileUrl, { headers });
-      if (!res.ok) continue;
-
-      const content = await res.text();
-      const workflow = parseWorkflow(content);
-
-      const cacheDir = path.join(CACHE_DIR, name.replace(/\//g, path.sep));
-      await fs.ensureDir(cacheDir);
-      await fs.writeFile(path.join(cacheDir, "workflow.yaml"), stringifyYaml(workflow));
-      await fs.writeFile(path.join(cacheDir, ".rawbase"), rawBase);
-
-      return { workflow, dir: cacheDir };
-    } catch {
-      continue;
-    }
-  }
-
-  return null;
+  const resolved = await resolveGitHubWorkflow(ref, trigger);
+  if (!resolved) return null;
+  return { workflow: resolved.workflow, dir: resolved.dir };
 }
 
 export interface LoadedWorkflow {
@@ -134,7 +114,7 @@ export async function loadWorkflow(
   // ── Registry lookup ───────────────────────────────────────────────────────
   const entry = await resolveEntry(name);
   if (entry) {
-    const fetched = await fetchFromRegistryEntry(entry.url, entry.path, name, trigger);
+    const fetched = await fetchFromRegistryEntry(entry.url, entry.path, trigger);
     if (fetched) return fetched;
     throw new Error(
       `Workflow "${name}" is registered but could not be fetched.\n` +

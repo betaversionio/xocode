@@ -1,7 +1,9 @@
 import path from "node:path";
 import os from "node:os";
+import { Readable } from "node:stream";
 import fs from "fs-extra";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { parse as parseYaml } from "yaml";
+import tar from "tar";
 import type { Workflow, WorkflowTrigger } from "../types.js";
 
 const CACHE_DIR = path.join(os.homedir(), ".xo", "cache", "github");
@@ -11,7 +13,7 @@ export interface GitHubRef {
   repo: string;
   subpath?: string;
   ref: string;           // branch, tag, or commit — defaults to "main"
-  isMutable: boolean;    // true for branches (don't cache forever), false for tags/commits
+  isMutable: boolean;    // true for branches (re-download each run), false for tags/commits
 }
 
 /**
@@ -64,34 +66,79 @@ export function formatGitHubRef(ref: GitHubRef): string {
   return `@github/${ref.owner}/${ref.repo}${sub}${ver}`;
 }
 
-function rawBase(ref: GitHubRef): string {
-  const sub = ref.subpath ? `/${ref.subpath}` : "";
-  return `https://raw.githubusercontent.com/${ref.owner}/${ref.repo}/${ref.ref}${sub}`;
+export function isGitHubRef(name: string): boolean {
+  return name.startsWith("@github/");
 }
 
-function cacheDir(ref: GitHubRef): string {
-  const sub = ref.subpath ? path.join(...ref.subpath.split("/")) : "";
+// Root directory where the full repo tarball is extracted.
+function repoCacheDir(ref: GitHubRef): string {
   const refSlug = ref.ref.replace(/[^a-zA-Z0-9._-]/g, "_");
-  return path.join(CACHE_DIR, ref.owner, ref.repo, refSlug, sub);
+  return path.join(CACHE_DIR, ref.owner, ref.repo, refSlug);
+}
+
+// The generator dir is the repo root (or a subpath within it).
+function generatorCacheDir(ref: GitHubRef): string {
+  const base = repoCacheDir(ref);
+  return ref.subpath ? path.join(base, ...ref.subpath.split("/")) : base;
 }
 
 function authHeaders(): Record<string, string> {
   const token = process.env["XO_GITHUB_TOKEN"];
-  return token ? { Authorization: `token ${token}` } : {};
+  return token
+    ? { Authorization: `token ${token}`, Accept: "application/vnd.github+json" }
+    : { Accept: "application/vnd.github+json" };
 }
 
-async function fetchText(url: string): Promise<string | null> {
-  try {
-    const res = await fetch(url, { headers: authHeaders() });
-    if (!res.ok) return null;
-    return res.text();
-  } catch {
-    return null;
+async function downloadTarball(ref: GitHubRef): Promise<void> {
+  const url = `https://api.github.com/repos/${ref.owner}/${ref.repo}/tarball/${encodeURIComponent(ref.ref)}`;
+  const destDir = repoCacheDir(ref);
+
+  console.log(`  ↓ ${ref.owner}/${ref.repo}@${ref.ref}`);
+
+  const res = await fetch(url, { headers: authHeaders(), redirect: "follow" });
+  if (!res.ok) {
+    const hint = res.status === 401 || res.status === 403
+      ? "\nSet XO_GITHUB_TOKEN for private repos or to avoid rate limits."
+      : "";
+    throw new Error(`Failed to download ${ref.owner}/${ref.repo}@${ref.ref}: HTTP ${res.status}${hint}`);
   }
+
+  await fs.emptyDir(destDir);
+
+  // Convert WHATWG ReadableStream → Node.js Readable → pipe into tar extractor
+  const nodeStream = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+  await new Promise<void>((resolve, reject) => {
+    const extract = tar.x({ cwd: destDir, strip: 1, gzip: true } as Parameters<typeof tar.x>[0]);
+    extract.on("finish", resolve);
+    extract.on("error", reject);
+    nodeStream.on("error", reject);
+    nodeStream.pipe(extract as NodeJS.WritableStream);
+  });
+
+  // Write a marker so immutable refs skip re-downloading
+  await fs.writeFile(path.join(destDir, ".xo-extracted"), ref.ref);
 }
 
 function parseWorkflow(content: string): Workflow {
   return parseYaml(content) as Workflow;
+}
+
+async function loadWorkflowFromDir(dir: string, trigger?: WorkflowTrigger): Promise<Workflow | null> {
+  if (trigger) {
+    for (const ext of ["yaml", "yml"]) {
+      const file = path.join(dir, "workflows", `${trigger}.${ext}`);
+      if (await fs.pathExists(file)) {
+        return parseWorkflow(await fs.readFile(file, "utf8"));
+      }
+    }
+  }
+  for (const ext of ["yaml", "yml"]) {
+    const file = path.join(dir, `workflow.${ext}`);
+    if (await fs.pathExists(file)) {
+      return parseWorkflow(await fs.readFile(file, "utf8"));
+    }
+  }
+  return null;
 }
 
 export interface ResolvedWorkflow {
@@ -104,60 +151,27 @@ export async function resolveGitHubWorkflow(
   ref: GitHubRef,
   trigger?: WorkflowTrigger,
 ): Promise<ResolvedWorkflow | null> {
-  const base = rawBase(ref);
-  const dir = cacheDir(ref);
+  const repoDir = repoCacheDir(ref);
+  const dir = generatorCacheDir(ref);
+  const marker = path.join(repoDir, ".xo-extracted");
 
-  // For immutable refs (tags), serve from cache if present
-  if (!ref.isMutable) {
-    const cached = await loadFromCacheDir(dir, trigger);
-    if (cached) return { workflow: cached, dir, ref };
+  // Immutable refs (tags/commits): skip download if already extracted
+  if (!ref.isMutable && (await fs.pathExists(marker))) {
+    const workflow = await loadWorkflowFromDir(dir, trigger);
+    if (workflow) return { workflow, dir, ref };
   }
 
-  // Candidate URLs in priority order
-  const candidates: string[] = [];
-  if (trigger) {
-    candidates.push(
-      `${base}/workflows/${trigger}.yaml`,
-      `${base}/workflows/${trigger}.yml`,
+  // Download the full repo tarball (mutable refs always re-download)
+  await downloadTarball(ref);
+
+  const workflow = await loadWorkflowFromDir(dir, trigger);
+  if (!workflow) {
+    const subInfo = ref.subpath ? ` (subpath: ${ref.subpath})` : "";
+    throw new Error(
+      `No workflow.yaml found in ${ref.owner}/${ref.repo}${subInfo} at ref "${ref.ref}".\n` +
+        `Make sure the repo has a workflow.yaml or workflows/${trigger ?? "<trigger>"}.yaml.`,
     );
   }
-  candidates.push(`${base}/workflow.yaml`, `${base}/workflow.yml`);
 
-  for (const url of candidates) {
-    const content = await fetchText(url);
-    if (!content) continue;
-
-    const workflow = parseWorkflow(content);
-
-    // Cache the result
-    await fs.ensureDir(dir);
-    await fs.writeFile(path.join(dir, "workflow.yaml"), stringifyYaml(workflow));
-    await fs.writeFile(path.join(dir, ".rawbase"), base);
-    await fs.writeFile(path.join(dir, ".ref"), JSON.stringify(ref));
-
-    return { workflow, dir, ref };
-  }
-
-  return null;
-}
-
-async function loadFromCacheDir(dir: string, trigger?: WorkflowTrigger): Promise<Workflow | null> {
-  // Try trigger-specific cached file
-  if (trigger) {
-    for (const ext of ["yaml", "yml"]) {
-      const file = path.join(dir, "workflows", `${trigger}.${ext}`);
-      if (await fs.pathExists(file)) {
-        return parseWorkflow(await fs.readFile(file, "utf8"));
-      }
-    }
-  }
-  const file = path.join(dir, "workflow.yaml");
-  if (await fs.pathExists(file)) {
-    return parseWorkflow(await fs.readFile(file, "utf8"));
-  }
-  return null;
-}
-
-export function isGitHubRef(name: string): boolean {
-  return name.startsWith("@github/");
+  return { workflow, dir, ref };
 }

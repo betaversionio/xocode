@@ -1,180 +1,7 @@
 import path from "node:path";
-import https from "node:https";
 import fs from "fs-extra";
 import { renderTemplate, renderFilename } from "../template-engine/index.js";
 import { interpolate } from "../utils/interpolate.js";
-
-// ── HTTP helpers ─────────────────────────────────────────────────────────────
-
-async function fetchText(url: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    https.get(url, (res) => {
-      if (res.statusCode === 301 || res.statusCode === 302) {
-        return fetchText(res.headers.location!).then(resolve, reject);
-      }
-      if (res.statusCode !== 200) {
-        return reject(new Error(`HTTP ${res.statusCode} fetching ${url}`));
-      }
-      let data = "";
-      res.on("data", (c) => (data += c));
-      res.on("end", () => resolve(data));
-    }).on("error", reject);
-  });
-}
-
-function githubAuthHeaders(): Record<string, string> {
-  const token = process.env["XO_GITHUB_TOKEN"];
-  return token
-    ? { Authorization: `token ${token}`, Accept: "application/vnd.github.v3+json" }
-    : { Accept: "application/vnd.github.v3+json" };
-}
-
-async function fetchJson(url: string): Promise<unknown> {
-  const headers = githubAuthHeaders();
-  return new Promise((resolve, reject) => {
-    const reqUrl = new URL(url);
-    const options = {
-      hostname: reqUrl.hostname,
-      path: reqUrl.pathname + reqUrl.search,
-      headers,
-    };
-    https.get(options, (res) => {
-      if (res.statusCode === 301 || res.statusCode === 302) {
-        return fetchJson(res.headers.location!).then(resolve, reject);
-      }
-      if (res.statusCode !== 200) {
-        return reject(new Error(`GitHub API HTTP ${res.statusCode} for ${url}`));
-      }
-      let data = "";
-      res.on("data", (c) => (data += c));
-      res.on("end", () => {
-        try { resolve(JSON.parse(data)); }
-        catch (e) { reject(e); }
-      });
-    }).on("error", reject);
-  });
-}
-
-// ── GitHub Contents API ──────────────────────────────────────────────────────
-
-interface GHContentsItem {
-  type: "file" | "dir" | "symlink";
-  path: string;             // full path from repo root
-  download_url: string | null;
-  url: string;              // Contents API URL for this item
-}
-
-interface StoredGitHubRef {
-  owner: string;
-  repo: string;
-  subpath?: string;
-  ref: string;
-}
-
-async function readStoredRef(generatorDir: string): Promise<StoredGitHubRef | null> {
-  const refPath = path.join(generatorDir, ".ref");
-  if (await fs.pathExists(refPath)) {
-    try {
-      return JSON.parse(await fs.readFile(refPath, "utf8")) as StoredGitHubRef;
-    } catch {
-      // fall through to rawbase parse
-    }
-  }
-
-  // Fallback: derive ref from rawbase URL when .ref wasn't written (registry-based generators).
-  // rawbase format: https://raw.githubusercontent.com/{owner}/{repo}/{ref}[/{subpath}]
-  const rawbasePath = path.join(generatorDir, ".rawbase");
-  if (!(await fs.pathExists(rawbasePath))) return null;
-  try {
-    const rawbase = (await fs.readFile(rawbasePath, "utf8")).trim();
-    const match = rawbase.match(
-      /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)(\/(.+))?$/,
-    );
-    if (!match) return null;
-    return {
-      owner: match[1]!,
-      repo: match[2]!,
-      ref: match[3]!,
-      subpath: match[5] ?? undefined,
-    };
-  } catch {
-    return null;
-  }
-}
-
-// Returns the Contents API path for a source path (accounting for subpath prefix in the repo).
-function apiPath(storedRef: StoredGitHubRef, sourcePath: string): string {
-  return storedRef.subpath ? `${storedRef.subpath}/${sourcePath}` : sourcePath;
-}
-
-async function ghContentsRequest(
-  owner: string,
-  repo: string,
-  repoPath: string,
-  ref: string,
-): Promise<GHContentsItem | GHContentsItem[] | null> {
-  const encoded = repoPath.split("/").map(encodeURIComponent).join("/");
-  const url = `https://api.github.com/repos/${owner}/${repo}/contents/${encoded}?ref=${encodeURIComponent(ref)}`;
-  try {
-    return (await fetchJson(url)) as GHContentsItem | GHContentsItem[];
-  } catch {
-    return null;
-  }
-}
-
-// Recursively copy a GitHub directory into destDir, preserving relative structure.
-async function copyGitHubDir(
-  items: GHContentsItem[],
-  owner: string,
-  repo: string,
-  ref: string,
-  destDir: string,
-  repoPrefix: string,     // the repo path prefix to strip when computing relative destination
-): Promise<void> {
-  for (const item of items) {
-    const relPath = item.path.startsWith(repoPrefix + "/")
-      ? item.path.slice(repoPrefix.length + 1)
-      : path.basename(item.path);
-
-    if (item.type === "file" && item.download_url) {
-      const fileDest = path.join(destDir, relPath);
-      await fs.ensureDir(path.dirname(fileDest));
-      const content = await fetchText(item.download_url);
-      await fs.writeFile(fileDest, content, "utf8");
-    } else if (item.type === "dir") {
-      const subItems = await ghContentsRequest(owner, repo, item.path, ref);
-      if (Array.isArray(subItems)) {
-        await copyGitHubDir(subItems, owner, repo, ref, destDir, repoPrefix);
-      }
-    }
-  }
-}
-
-// List all file paths (relative to dirRepoPath) in a GitHub dir recursively.
-async function listGitHubFilePaths(
-  owner: string,
-  repo: string,
-  ref: string,
-  dirRepoPath: string,
-): Promise<string[]> {
-  const data = await ghContentsRequest(owner, repo, dirRepoPath, ref);
-  if (!Array.isArray(data)) return [];
-
-  const files: string[] = [];
-  for (const item of data) {
-    const rel = item.path.startsWith(dirRepoPath + "/")
-      ? item.path.slice(dirRepoPath.length + 1)
-      : item.path;
-
-    if (item.type === "file") {
-      files.push(rel);
-    } else if (item.type === "dir") {
-      const sub = await listGitHubFilePaths(owner, repo, ref, item.path);
-      for (const f of sub) files.push(`${rel}/${f}`);
-    }
-  }
-  return files;
-}
 
 // ── Glob helpers ─────────────────────────────────────────────────────────────
 
@@ -182,7 +9,6 @@ function hasGlobChars(s: string): boolean {
   return /[*?{[]/.test(s);
 }
 
-// Converts a glob pattern to a RegExp. Supports *, **, and ?.
 function globToRegex(pattern: string): RegExp {
   let re = "";
   let i = 0;
@@ -191,7 +17,7 @@ function globToRegex(pattern: string): RegExp {
     if (ch === "*" && pattern[i + 1] === "*") {
       re += ".*";
       i += 2;
-      if (pattern[i] === "/") i++; // consume trailing slash after **
+      if (pattern[i] === "/") i++;
     } else if (ch === "*") {
       re += "[^/]*";
       i++;
@@ -206,7 +32,6 @@ function globToRegex(pattern: string): RegExp {
   return new RegExp(`^${re}$`);
 }
 
-// Returns the non-glob directory prefix of a pattern (e.g. "lib/**/*.dart" → "lib").
 function globDirPrefix(pattern: string): string {
   const idx = pattern.search(/[*?{[]/);
   if (idx === -1) return pattern;
@@ -214,7 +39,6 @@ function globDirPrefix(pattern: string): string {
   return before.endsWith("/") ? before.slice(0, -1) : path.dirname(before);
 }
 
-// Recursively list all file paths relative to `dir`.
 async function listLocalFilesRec(dir: string): Promise<string[]> {
   const files: string[] = [];
   async function walk(current: string, rel: string): Promise<void> {
@@ -230,17 +54,6 @@ async function listLocalFilesRec(dir: string): Promise<string[]> {
   }
   await walk(dir, "");
   return files;
-}
-
-// ── Source reader (local or remote text) ─────────────────────────────────────
-
-async function readTextSource(generatorDir: string, source: string): Promise<string> {
-  const rawbasePath = path.join(generatorDir, ".rawbase");
-  if (await fs.pathExists(rawbasePath)) {
-    const base = (await fs.readFile(rawbasePath, "utf8")).trim();
-    return fetchText(`${base}/${source}`);
-  }
-  return fs.readFile(path.join(generatorDir, source), "utf8");
 }
 
 // ── Public action interfaces ─────────────────────────────────────────────────
@@ -299,61 +112,12 @@ export async function copyFile(
   action: CopyAction,
   ctx: Record<string, unknown>,
 ): Promise<void> {
-  const isGlob = hasGlobChars(action.source);
   const dest = path.join(cwd, resolveTarget(action.target, ctx));
-  const rawbasePath = path.join(generatorDir, ".rawbase");
-  const isRemote = await fs.pathExists(rawbasePath);
 
-  if (isRemote) {
-    const base = (await fs.readFile(rawbasePath, "utf8")).trim();
-    const storedRef = await readStoredRef(generatorDir);
-
-    if (isGlob && storedRef) {
-      // Glob copy from GitHub: list the directory prefix, filter by pattern, copy matches.
-      const dirPrefix = globDirPrefix(action.source);
-      const repoDirPath = apiPath(storedRef, dirPrefix);
-      const regex = globToRegex(action.source);
-      const filePaths = await listGitHubFilePaths(storedRef.owner, storedRef.repo, storedRef.ref, repoDirPath);
-
-      for (const relFile of filePaths) {
-        const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
-        if (regex.test(fullRelPath)) {
-          const rawUrl = `${base}/${fullRelPath}`;
-          const fileDest = path.join(dest, relFile);
-          await fs.ensureDir(path.dirname(fileDest));
-          await fs.writeFile(fileDest, await fetchText(rawUrl), "utf8");
-          console.log(`      → ${fullRelPath}`);
-        }
-      }
-      return;
-    }
-
-    // Try as directory via Contents API
-    if (storedRef && !isGlob) {
-      const repoPath = apiPath(storedRef, action.source);
-      const data = await ghContentsRequest(storedRef.owner, storedRef.repo, repoPath, storedRef.ref);
-      if (Array.isArray(data)) {
-        // It's a directory — copy recursively into dest
-        await fs.ensureDir(dest);
-        await copyGitHubDir(data, storedRef.owner, storedRef.repo, storedRef.ref, dest, repoPath);
-        return;
-      }
-    }
-
-    // Single file (existing behaviour)
-    const content = await fetchText(`${base}/${action.source}`);
-    await fs.ensureDir(path.dirname(dest));
-    await fs.writeFile(dest, content, "utf8");
-    return;
-  }
-
-  // ── Local ─────────────────────────────────────────────────────────────────
-
-  if (isGlob) {
+  if (hasGlobChars(action.source)) {
     const dirPrefix = globDirPrefix(action.source);
     const baseDir = path.join(generatorDir, dirPrefix);
     const regex = globToRegex(action.source);
-
     const allFiles = await listLocalFilesRec(baseDir);
     for (const relFile of allFiles) {
       const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
@@ -373,7 +137,7 @@ export async function copyFile(
   await fs.copy(src, dest, { overwrite: true });
 }
 
-// ── Other actions (unchanged) ─────────────────────────────────────────────────
+// ── templateFile ─────────────────────────────────────────────────────────────
 
 export async function templateFile(
   generatorDir: string,
@@ -381,37 +145,12 @@ export async function templateFile(
   action: TemplateAction,
   ctx: Record<string, unknown>,
 ): Promise<void> {
-  const isGlob = hasGlobChars(action.source);
   const dest = path.join(cwd, resolveTarget(action.target, ctx));
-  const rawbasePath = path.join(generatorDir, ".rawbase");
-  const isRemote = await fs.pathExists(rawbasePath);
 
-  if (isGlob) {
+  if (hasGlobChars(action.source)) {
     const dirPrefix = globDirPrefix(action.source);
-    const regex = globToRegex(action.source);
-
-    if (isRemote) {
-      const base = (await fs.readFile(rawbasePath, "utf8")).trim();
-      const storedRef = await readStoredRef(generatorDir);
-      if (storedRef) {
-        const repoDirPath = apiPath(storedRef, dirPrefix);
-        const filePaths = await listGitHubFilePaths(storedRef.owner, storedRef.repo, storedRef.ref, repoDirPath);
-        for (const relFile of filePaths) {
-          const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
-          if (regex.test(fullRelPath)) {
-            const raw = await fetchText(`${base}/${fullRelPath}`);
-            const rendered = renderTemplate(raw, ctx);
-            const fileDest = path.join(dest, relFile);
-            await fs.ensureDir(path.dirname(fileDest));
-            await fs.writeFile(fileDest, rendered, "utf8");
-            console.log(`      → ${fullRelPath}`);
-          }
-        }
-        return;
-      }
-    }
-
     const baseDir = path.join(generatorDir, dirPrefix);
+    const regex = globToRegex(action.source);
     const allFiles = await listLocalFilesRec(baseDir);
     for (const relFile of allFiles) {
       const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
@@ -427,7 +166,7 @@ export async function templateFile(
     return;
   }
 
-  const raw = await readTextSource(generatorDir, action.source);
+  const raw = await fs.readFile(path.join(generatorDir, action.source), "utf8");
   const rendered = renderTemplate(raw, ctx);
   await fs.ensureDir(path.dirname(dest));
   await fs.writeFile(dest, rendered, "utf8");
