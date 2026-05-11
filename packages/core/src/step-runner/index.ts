@@ -133,9 +133,11 @@ async function runBuiltinAction(
   }
 
   if (actionName === "xo/template") {
-    if (dryRun) { console.log(`  [dry-run] template: ${w.from} → ${w.to}`); return {}; }
-    await templateFile(generatorDir, cwd, { source: str(w.from), target: str(w.to) }, ctx);
-    console.log(`    ✔ xo/template → ${w.to}`);
+    const tmplSrc = str(w.from);
+    const tmplDest = str(w.to);
+    if (dryRun) { console.log(`  [dry-run] template: ${tmplSrc} → ${tmplDest}`); return {}; }
+    await templateFile(generatorDir, cwd, { source: tmplSrc, target: tmplDest }, ctx);
+    console.log(`    ✔ xo/template → ${tmplDest}`);
     return {};
   }
 

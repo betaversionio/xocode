@@ -10,25 +10,33 @@ export async function collectInputs(
   inputs: Record<string, WorkflowInput>,
   prefilled: Record<string, unknown> = {},
 ): Promise<Record<string, unknown>> {
-  // For text inputs, apply defaults upfront so they don't get prompted.
-  // For select/multiselect/confirm, always prompt — the default just pre-selects an option.
-  const interactiveTypes = new Set(["select", "multiselect", "confirm"]);
-  const withDefaults: Record<string, unknown> = { ...prefilled };
+  // Normalize prefilled values for each input type.
+  const normalized: Record<string, unknown> = {};
   for (const [name, input] of Object.entries(inputs)) {
-    if (
-      withDefaults[name] === undefined &&
-      input.default !== undefined &&
-      !interactiveTypes.has(input.type ?? "text")
-    ) {
-      withDefaults[name] = input.default;
+    const raw = prefilled[name];
+    if (raw !== undefined) {
+      if (input.type === "multiselect" && typeof raw === "string") {
+        normalized[name] = raw.split(",").map((s) => s.trim()).filter(Boolean);
+      } else if (input.type === "confirm") {
+        normalized[name] = raw === true || raw === "true" || raw === "yes";
+      } else {
+        normalized[name] = raw;
+      }
+    } else if (input.default !== undefined) {
+      // Apply defaults silently for all types when no prefill is given.
+      if (input.type === "multiselect") {
+        normalized[name] = typeof input.default === "string"
+          ? input.default.split(",").map((s) => s.trim()).filter(Boolean)
+          : input.default;
+      } else {
+        normalized[name] = input.default;
+      }
     }
   }
 
-  const toPrompt = Object.entries(inputs).filter(
-    ([name, input]) =>
-      withDefaults[name] === undefined || interactiveTypes.has(input.type ?? "text"),
-  );
-  if (toPrompt.length === 0) return withDefaults;
+  // Only prompt for inputs that have no prefill and no default.
+  const toPrompt = Object.entries(inputs).filter(([name]) => normalized[name] === undefined);
+  if (toPrompt.length === 0) return normalized;
 
   const questions: prompts.PromptObject[] = toPrompt.map(([name, input]) => {
     const message =
@@ -91,5 +99,5 @@ export async function collectInputs(
     },
   });
 
-  return { ...withDefaults, ...answers };
+  return { ...normalized, ...answers };
 }

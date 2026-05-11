@@ -73,9 +73,30 @@ interface StoredGitHubRef {
 
 async function readStoredRef(generatorDir: string): Promise<StoredGitHubRef | null> {
   const refPath = path.join(generatorDir, ".ref");
-  if (!(await fs.pathExists(refPath))) return null;
+  if (await fs.pathExists(refPath)) {
+    try {
+      return JSON.parse(await fs.readFile(refPath, "utf8")) as StoredGitHubRef;
+    } catch {
+      // fall through to rawbase parse
+    }
+  }
+
+  // Fallback: derive ref from rawbase URL when .ref wasn't written (registry-based generators).
+  // rawbase format: https://raw.githubusercontent.com/{owner}/{repo}/{ref}[/{subpath}]
+  const rawbasePath = path.join(generatorDir, ".rawbase");
+  if (!(await fs.pathExists(rawbasePath))) return null;
   try {
-    return JSON.parse(await fs.readFile(refPath, "utf8")) as StoredGitHubRef;
+    const rawbase = (await fs.readFile(rawbasePath, "utf8")).trim();
+    const match = rawbase.match(
+      /^https:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\/([^/]+)(\/(.+))?$/,
+    );
+    if (!match) return null;
+    return {
+      owner: match[1]!,
+      repo: match[2]!,
+      ref: match[3]!,
+      subpath: match[5] ?? undefined,
+    };
   } catch {
     return null;
   }
@@ -360,9 +381,54 @@ export async function templateFile(
   action: TemplateAction,
   ctx: Record<string, unknown>,
 ): Promise<void> {
+  const isGlob = hasGlobChars(action.source);
+  const dest = path.join(cwd, resolveTarget(action.target, ctx));
+  const rawbasePath = path.join(generatorDir, ".rawbase");
+  const isRemote = await fs.pathExists(rawbasePath);
+
+  if (isGlob) {
+    const dirPrefix = globDirPrefix(action.source);
+    const regex = globToRegex(action.source);
+
+    if (isRemote) {
+      const base = (await fs.readFile(rawbasePath, "utf8")).trim();
+      const storedRef = await readStoredRef(generatorDir);
+      if (storedRef) {
+        const repoDirPath = apiPath(storedRef, dirPrefix);
+        const filePaths = await listGitHubFilePaths(storedRef.owner, storedRef.repo, storedRef.ref, repoDirPath);
+        for (const relFile of filePaths) {
+          const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
+          if (regex.test(fullRelPath)) {
+            const raw = await fetchText(`${base}/${fullRelPath}`);
+            const rendered = renderTemplate(raw, ctx);
+            const fileDest = path.join(dest, relFile);
+            await fs.ensureDir(path.dirname(fileDest));
+            await fs.writeFile(fileDest, rendered, "utf8");
+            console.log(`      → ${fullRelPath}`);
+          }
+        }
+        return;
+      }
+    }
+
+    const baseDir = path.join(generatorDir, dirPrefix);
+    const allFiles = await listLocalFilesRec(baseDir);
+    for (const relFile of allFiles) {
+      const fullRelPath = dirPrefix !== "." ? `${dirPrefix}/${relFile}` : relFile;
+      if (regex.test(fullRelPath)) {
+        const raw = await fs.readFile(path.join(baseDir, relFile), "utf8");
+        const rendered = renderTemplate(raw, ctx);
+        const fileDest = path.join(dest, relFile);
+        await fs.ensureDir(path.dirname(fileDest));
+        await fs.writeFile(fileDest, rendered, "utf8");
+        console.log(`      → ${fullRelPath}`);
+      }
+    }
+    return;
+  }
+
   const raw = await readTextSource(generatorDir, action.source);
   const rendered = renderTemplate(raw, ctx);
-  const dest = path.join(cwd, resolveTarget(action.target, ctx));
   await fs.ensureDir(path.dirname(dest));
   await fs.writeFile(dest, rendered, "utf8");
 }
