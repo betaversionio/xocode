@@ -2,7 +2,7 @@
 
 The xo engine: resolves a source, loads its `workflow.yaml`, checks `detects`/`requires`/`conflicts`, collects inputs, runs the steps, and records what changed so it can be undone. The `xo` CLI is a thin wrapper around it.
 
-It's an internal workspace package, bundled into `@xo-code/cli` and not published on its own.
+It's an internal workspace package, bundled into `@betaversion/xo` and not published on its own.
 
 ## API
 

@@ -24,7 +24,7 @@ import { installSkill, skillDir, SKILL_FILES } from "./skill.js";
 import { readGlobalConfig, getConfigValue, setConfigValue, unsetConfigValue, CONFIG_KEYS } from "./global-config.js";
 
 declare const __PKG_VERSION__: string;
-const PACKAGE = "@xo-code/cli";
+const PACKAGE = "@betaversion/xo";
 
 const program = new Command();
 

@@ -6,7 +6,7 @@ const content = `# xo
 
 ## Getting started
 
-- [Getting Started](https://xocode.dev/docs/getting-started): Install (npm i -g @xo-code/cli), run a generator, scaffold into a new dir with --dir, preview with --dry-run, history and undo, links.
+- [Getting Started](https://xocode.dev/docs/getting-started): Install (npm i -g @betaversion/xo), run a generator, scaffold into a new dir with --dir, preview with --dry-run, history and undo, links.
 
 ## Building generators
 

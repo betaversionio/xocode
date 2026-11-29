@@ -1,0 +1,114 @@
+name: Release CLI
+
+# Publishes @betaversion/xo (packages/cli) to npm and creates a GitHub release.
+#
+#   git tag cli-v0.2.0 && git push origin cli-v0.2.0
+#
+# or run it from the Actions tab (workflow_dispatch) with a version.
+# Prereleases (e.g. 0.2.0-beta.1) go to the npm dist-tag named after the identifier ("beta"),
+# so `npm i -g @betaversion/xo` keeps installing the latest stable version.
+#
+# One-time setup: add an npm automation token with publish rights on the @betaversion scope
+# as the repo secret NPM_TOKEN.
+on:
+  push:
+    tags:
+      - 'cli-v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 1.2.3), without the cli-v prefix'
+        required: true
+        type: string
+
+concurrency:
+  group: release-cli
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write # create the GitHub release (and the tag on manual runs)
+      id-token: write # npm provenance
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6 # version comes from package.json "packageManager"
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            VERSION="${{ inputs.version }}"
+          else
+            VERSION="${GITHUB_REF#refs/tags/cli-v}"
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a semver version"
+            exit 1
+          fi
+          if [[ "$VERSION" == *-* ]]; then
+            TAG="${VERSION#*-}"; TAG="${TAG%%.*}"; PRERELEASE=true
+          else
+            TAG=latest; PRERELEASE=false
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "NPM_TAG=$TAG" >> "$GITHUB_OUTPUT"
+          echo "PRERELEASE=$PRERELEASE" >> "$GITHUB_OUTPUT"
+
+      - name: Sync package.json version
+        working-directory: packages/cli
+        run: |
+          VERSION="${{ steps.version.outputs.VERSION }}"
+          CURRENT=$(node -p "require('./package.json').version")
+          if [ "$CURRENT" != "$VERSION" ]; then
+            echo "::warning::packages/cli/package.json was at $CURRENT, not $VERSION — bump it before tagging next time. Using $VERSION for this release."
+            npm pkg set version="$VERSION"
+          fi
+
+      - name: Build
+        run: pnpm build:cli
+
+      - name: Smoke test
+        run: |
+          node packages/cli/dist/index.js --version | grep -qx "${{ steps.version.outputs.VERSION }}"
+          node packages/cli/dist/index.js --help > /dev/null
+          node packages/cli/dist/index.js skill print > /dev/null
+
+      - name: Publish to npm
+        working-directory: packages/cli
+        run: pnpm publish --no-git-checks --access public --provenance --tag ${{ steps.version.outputs.NPM_TAG }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: true
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: cli-v${{ steps.version.outputs.VERSION }}
+          name: '@betaversion/xo ${{ steps.version.outputs.VERSION }}'
+          generate_release_notes: true
+          prerelease: ${{ steps.version.outputs.PRERELEASE }}
+          body: |
+            ```bash
+            npm install -g @betaversion/xo@${{ steps.version.outputs.VERSION }}
+            ```
+
+            📖 [Docs](https://betaversionio.github.io/xocode/) · 📦 [npm](https://www.npmjs.com/package/@betaversion/xo)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

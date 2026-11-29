@@ -18,7 +18,7 @@ export default function GettingStartedPage() {
       </DocHeader>
 
       <DocSection title="1. Install">
-        <TerminalBlock commands={["npm install -g @xo-code/cli"]} />
+        <TerminalBlock commands={["npm install -g @betaversion/xo"]} />
         <Callout variant="info">Requires Node.js 20 or higher. The binary is <code>xo</code>.</Callout>
       </DocSection>
 

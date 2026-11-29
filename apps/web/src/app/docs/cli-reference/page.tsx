@@ -8,7 +8,7 @@ export default function CliReferencePage() {
   return (
     <article className="max-w-3xl space-y-10">
       <DocHeader section="Tools" title="CLI Reference">
-        Install with <code>npm install -g @xo-code/cli</code>. The binary is <code>xo</code>.
+        Install with <code>npm install -g @betaversion/xo</code>. The binary is <code>xo</code>.
       </DocHeader>
 
       <DocSection title="Run a workflow">

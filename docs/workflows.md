@@ -1,4 +1,9 @@
-# Writing generators
+---
+title: Writing generators
+description: The generator layout, workflow.yaml, inputs, expressions and undo.
+icon: DeveloperCode
+keywords: workflow.yaml inputs steps detects requires conflicts if expressions handlebars undo idempotent
+---
 
 A generator is a folder with a `workflow.yaml`. It usually lives in a GitHub repo, next to the templates and files it uses.
 

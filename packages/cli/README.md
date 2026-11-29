@@ -1,9 +1,9 @@
-# @xo-code/cli
+# @betaversion/xo
 
 Run generator workflows from GitHub or local folders against your project. Every change can be undone.
 
 ```bash
-npm install -g @xo-code/cli
+npm install -g @betaversion/xo
 ```
 
 ## Usage

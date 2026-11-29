@@ -1,7 +1,12 @@
-# CLI
+---
+title: CLI reference
+description: Sources, options, undo, links, config and the files xo uses.
+icon: DeveloperTerminal
+keywords: command line xo use undo history link init cache config self-update skill dry-run
+---
 
 ```bash
-npm install -g @xo-code/cli
+npm install -g @betaversion/xo
 ```
 
 ## Run a workflow
@@ -36,7 +41,7 @@ xo undo --all  # revert every recorded run, newest first
 xo history     # list runs: time, status, workflow, files changed, source
 ```
 
-Both accept `-d <dir>`. See [Undo and re-running](workflows.md#undo-and-re-running) for what undo covers.
+Both accept `-d <dir>`. See [Undo and re-running](./workflows.md#undo-and-re-running) for what undo covers.
 
 ## Links
 
@@ -79,7 +84,7 @@ Global settings (`~/.xo/config.json`):
 | `<project>/.xo/state.json` | run history, used by `undo`, `history`, `requires` and `conflicts` |
 | `<project>/.xo/snapshots/` | original file contents for undo |
 | `<project>/.xo/.gitignore` | written on the first run, containing `*`, so `.xo/` stays out of git. To share run history with your team (so `requires` / `conflicts` work for everyone), change it to `snapshots/` and commit `state.json` |
-| `<project>/xo.config.yaml` (or `.yml`, `.json`) | optional values you write yourself, available as `config.*` in workflows. xo never writes it |
+| `<project>/xo.config.yaml` (or `.yml`, `.json`) | optional values you write yourself, available as `config.*` in workflows. xo never writes it. By convention, a `generators:` map (`name: { source, description, example }`) lists the generators a project uses, so people and AI agents know what to run. [`examples/monorepo`](./examples.md) writes one |
 | `~/.xo/links.json` | links |
 | `~/.xo/config.json` | global settings |
 | `~/.xo/cache/github/` | downloaded repos |

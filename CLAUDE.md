@@ -11,12 +11,13 @@ pnpm workspaces + Turborepo, Node >= 20.
 | Path | What |
 |---|---|
 | `packages/core` (`@xo/core`) | The engine. All workflow logic. |
-| `packages/cli` (`@xo-code/cli`, bin `xo`) | Commander CLI. tsup bundles core and its deps into one CJS file; `ts-morph` stays external. |
+| `packages/cli` (`@betaversion/xo`, bin `xo`) | Commander CLI. tsup bundles core and its deps into one CJS file; `ts-morph` stays external. |
 | `packages/shared`, `packages/database` | Zod schemas / Prisma for the API |
-| `apps/api` (NestJS), `apps/web` (Next.js), `apps/vscode` | Registry + website/docs + editor sidebar. They point at GitHub sources; the CLI doesn't call the API. |
+| `apps/docs` (`@xo/docs`) | Docs site: React Router 7, prerendered from `docs/*.md` to static HTML, deployed to GitHub Pages (https://betaversionio.github.io/xocode/) by `.github/workflows/docs.yml`. Ported from termloop's docs app. |
+| `apps/api` (NestJS), `apps/web` (Next.js), `apps/vscode` | Registry + website + editor sidebar. They point at GitHub sources; the CLI doesn't call the API. |
 | `skills/xo/` | Agent skill (SKILL.md + reference.md + examples.md). Bundled into the CLI as text (`xo skill install|print`) and symlinked at `.claude/skills/xo`. |
 | `examples/` | Real, end-to-end-tested generators (monorepo, next-app, nest-app, package, database, shared actions). If engine behaviour changes, re-run them: scaffold → add all → `pnpm install && pnpm build && pnpm type-check && pnpm lint && pnpm format:check`. |
-| `docs/` | Source of truth for user docs: `workflows.md`, `actions.md`, `cli.md`, `architecture.md`. The web docs pages in `apps/web/src/app/docs/` mirror them. |
+| `docs/` | User docs, rendered by `apps/docs`. Each page needs frontmatter (`title`, `description`, `icon` — an `@betaversion/icons-react` name registered in `apps/docs/src/lib/nav.ts`, `keywords`) and an entry in `docs/_meta.json` (sidebar order). Link pages as `./other.md#anchor`; callouts are `> [!NOTE]` / `> [!TIP]` / `> [!WARNING]`. `apps/web/src/app/docs/` still has older hand-written copies. |
 
 ## Commands
 
@@ -28,8 +29,11 @@ pnpm link:cli           # build + `npm link` → global `xo` runs this repo's bu
 pnpm link:examples      # xo monorepo | package | next-app | nest-app | database
 pnpm dev:xo             # watch core + CLI (+ skills/xo); a linked `xo` picks up changes
 pnpm test:examples      # scripts/test-examples.sh: scaffold + all examples → install/build/type-check/lint/format/idempotency
-pnpm pack:cli / publish:cli
+pnpm pack:cli
+pnpm --filter @xo/docs dev     # docs site on http://localhost:5181/xocode/
 ```
+
+**Releasing the CLI** (`@betaversion/xo`): bump `packages/cli/package.json` `version`, commit, then `git tag cli-v<version> && git push origin cli-v<version>`. `.github/workflows/release.yml` builds, smoke-tests, publishes to npm with provenance (needs the `NPM_TOKEN` secret) and creates a GitHub release. Prereleases (`1.2.0-beta.1`) publish under the `beta` dist-tag.
 
 The same commands are VS Code tasks (`.vscode/tasks.json`): **⭐ xo — Setup** (build + link CLI + examples) and **🧪 xo — Test Examples**. pnpm 12 everywhere (`packageManager: pnpm@12.24.0`, here and in `examples/monorepo`; Dockerfiles follow it via corepack). pnpm 12 ignores the `"pnpm"` field in package.json: settings like `allowBuilds` and `verifyDepsBeforeRun` live in `pnpm-workspace.yaml`.
 

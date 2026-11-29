@@ -1,0 +1,7 @@
+{
+  "sections": [
+    { "title": "Getting started", "pages": ["introduction", "installation"] },
+    { "title": "Guides", "pages": ["workflows", "actions", "examples", "agents"] },
+    { "title": "Reference", "pages": ["cli", "architecture"] }
+  ]
+}

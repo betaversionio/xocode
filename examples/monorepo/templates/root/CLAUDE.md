@@ -22,5 +22,5 @@ Verify changes with `pnpm type-check && pnpm lint && pnpm build`.
 ## Conventions
 
 - Every package has `build`, `type-check`, `lint`, `clean` scripts so turbo can run them.
-- New apps/packages: prefer the xo generators (`xo <generator>`), which follow these conventions.
+- New apps/packages: run a generator listed under `generators` in `xo.config.yaml` (e.g. its `example` command) instead of writing boilerplate. They follow these conventions. `--dry-run` first; `xo undo` reverts.
 - Commits use gitmoji: `<emoji> lowercase subject`.

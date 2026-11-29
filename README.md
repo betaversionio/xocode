@@ -7,7 +7,7 @@
 ---
 
 ```bash
-npm install -g @xo-code/cli
+npm install -g @betaversion/xo
 
 xo @github/me/generators/stripe              # run a generator from GitHub
 xo @github/me/next-app --dir my-app          # scaffold into a new folder
@@ -40,6 +40,9 @@ steps:
 
 ## Docs
 
+📖 **https://betaversionio.github.io/xocode/**
+
+
 - [Writing generators](docs/workflows.md): layout, `workflow.yaml`, inputs, expressions, undo
 - [Actions](docs/actions.md): `xo/*` built-ins, composite and node actions
 - [CLI](docs/cli.md): sources, options, links, config, files
@@ -53,7 +56,7 @@ pnpm + Turborepo monorepo.
 | Path | |
 |---|---|
 | `packages/core` | `@xo/core`, the engine |
-| `packages/cli` | `@xo-code/cli`, the `xo` binary |
+| `packages/cli` | `@betaversion/xo`, the `xo` binary |
 | `apps/web` | website, docs and generator browser |
 | `apps/api` | registry API (NestJS + Postgres) |
 | `apps/vscode` | VS Code extension |

@@ -1,4 +1,28 @@
-# Values read by xo generators as config.* (e.g. examples/next-app uses config.scope).
+# xo project config — https://betaversionio.github.io/xocode/
+#
+# Generators read the values below as config.* (e.g. {{ config.scope }}).
+# AI agents and people: to add an app or package, run one of the generators listed under
+# `generators` instead of writing boilerplate by hand. Preview with --dry-run; revert with `xo undo`.
+
 name: {{ inputs.name }}
+description: "{{#if inputs.description}}{{ inputs.description }}{{else}}pnpm + Turborepo monorepo{{/if}}"
 scope: {{ inputs.scope }}
 node: "{{ inputs.nodeVersion }}"
+
+generators:
+  next-app:
+    source: "@github/betaversionio/xocode/examples/next-app"
+    description: Next.js 15 + React 19 + Tailwind 4 app in apps/<name>, with a root dev:<name> script
+    example: xo @github/betaversionio/xocode/examples/next-app -i name=web -i port=3000
+  nest-app:
+    source: "@github/betaversionio/xocode/examples/nest-app"
+    description: NestJS 11 API (SWC) in apps/<name> with /api/health; uses packages/database if present
+    example: xo @github/betaversionio/xocode/examples/nest-app -i name=api -i port=3001
+  package:
+    source: "@github/betaversionio/xocode/examples/package"
+    description: Shared ESM TypeScript library in packages/<name> (@{{ inputs.scope }}/<name>)
+    example: xo @github/betaversionio/xocode/examples/package -i name=utils
+  database:
+    source: "@github/betaversionio/xocode/examples/database"
+    description: Prisma 7 + PostgreSQL in packages/database, local Postgres via docker compose, root db:* scripts
+    example: xo @github/betaversionio/xocode/examples/database

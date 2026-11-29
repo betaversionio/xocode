@@ -204,7 +204,7 @@ export default function HomePage() {
             className="mt-16 w-full max-w-lg"
           >
             <TerminalBlock
-              commands={["npm install -g @xo-code/cli", "xo @github/acme/next-starter --dir my-app", "xo @github/acme/generators/auth"]}
+              commands={["npm install -g @betaversion/xo", "xo @github/acme/next-starter --dir my-app", "xo @github/acme/generators/auth"]}
               className="text-left"
             />
           </motion.div>

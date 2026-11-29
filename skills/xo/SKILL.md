@@ -22,6 +22,8 @@ xo undo [--all] | xo history | xo link [src] --as <name> | xo links | xo init <d
 
 ## Running a generator in a project (consumer)
 
+First look for `xo.config.yaml` in the project root. If it has a `generators:` map, those are the generators this project uses. Each entry has a `source`, a `description` and an `example` command. Prefer them over writing boilerplate by hand.
+
 1. `xo <source> --dry-run -i ...`: read the planned `+ created` / `~ modified` / `$ command` lines. A dry run still evaluates `if:` and runs the read-only detection steps (`xo/detect-*`, `xo/pkg-installed`, ...), so the plan reflects the real project. Node actions are skipped.
 2. `xo <source> -i ...`: run it for real.
 3. Check the result (build, type-check). If it's wrong, `xo undo` restores the project exactly, except for the effects of shell commands.

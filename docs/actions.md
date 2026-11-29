@@ -1,4 +1,9 @@
-# Actions
+---
+title: Actions
+description: Every xo/* built-in, plus composite and node actions.
+icon: EssentialsSettings
+keywords: xo/copy xo/template xo/inject xo/append xo/json xo/env ast-import install-pkg detect ask composite node action
+---
 
 ## Built-in actions
 

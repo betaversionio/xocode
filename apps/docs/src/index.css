@@ -1,0 +1,231 @@
+/* xo docs theme: tokens follow apps/web (blue primary); layout and effects follow the
+   termloop docs this site is based on. */
+@import 'tailwindcss';
+
+@import '@fontsource/poppins/latin-400.css';
+@import '@fontsource/poppins/latin-500.css';
+@import '@fontsource/poppins/latin-600.css';
+@import '@fontsource/poppins/latin-700.css';
+@import '@fontsource/poppins/latin-800.css';
+@import '@fontsource/poppins/latin-900.css';
+@import '@fontsource/poppins/latin-900-italic.css';
+@import '@fontsource/geist-mono/latin-400.css';
+@import '@fontsource/geist-mono/latin-500.css';
+@import '@fontsource/geist-mono/latin-600.css';
+
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  :root {
+    /* 3D icon colours (@betaversion/icons-react) */
+    --icon-primary: #93c5fd; /* blue-300: accents */
+    --icon-secondary: #2563eb; /* blue-600: body */
+    --background: 0 0% 100%;
+    --foreground: 0 0% 3.9%;
+    --card: 0 0% 99.25%;
+    --primary: 222 100% 59%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 0 0% 96.1%;
+    --muted-foreground: 240 4% 34%;
+    --border: 0 0% 93%;
+    --ring: 222 100% 59%;
+    --code: 0 0% 97%;
+  }
+  .dark {
+    --icon-primary: #93c5fd;
+    --icon-secondary: #3b82f6; /* brighter body on near-black */
+    --background: 0 0% 3%;
+    --foreground: 0 0% 98%;
+    --card: 0 0% 7%;
+    --primary: 222 100% 62%;
+    --primary-foreground: 0 0% 100%;
+    --muted: 0 0% 14.9%;
+    --muted-foreground: 240 5% 83%;
+    --border: 0 0% 10%;
+    --ring: 222 100% 65%;
+    --code: 0 0% 6%;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Poppins', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+  --color-background: hsl(var(--background));
+  --color-foreground: hsl(var(--foreground));
+  --color-card: hsl(var(--card));
+  --color-primary: hsl(var(--primary));
+  --color-primary-foreground: hsl(var(--primary-foreground));
+  --color-muted: hsl(var(--muted));
+  --color-muted-foreground: hsl(var(--muted-foreground));
+  --color-border: hsl(var(--border));
+  --color-ring: hsl(var(--ring));
+  --color-code: hsl(var(--code));
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  button {
+    @apply cursor-pointer;
+  }
+  ::selection {
+    background: hsl(var(--primary) / 0.3);
+  }
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: oklch(0.62 0 0 / 0.3) transparent;
+}
+
+/* ── Docs prose ───────────────────────────────────────────────────────── */
+.prose-docs {
+  @apply text-[15px] leading-7 text-foreground/85;
+}
+.prose-docs > * + * {
+  @apply mt-4;
+}
+.prose-docs h2 {
+  @apply mt-12 scroll-mt-20 text-xl font-bold tracking-tight text-foreground;
+}
+.prose-docs h3 {
+  @apply mt-8 text-base font-semibold text-foreground;
+}
+.prose-docs a:not(.no-prose) {
+  @apply font-medium text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary;
+}
+.prose-docs :not(pre) > code {
+  @apply rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground;
+  overflow-wrap: anywhere;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+/* In tables, commands and paths stay on one line; the table scrolls sideways on phones. */
+.prose-docs td code {
+  @apply whitespace-nowrap;
+  overflow-wrap: normal;
+}
+.prose-docs td {
+  @apply min-w-40;
+}
+.prose-docs ul {
+  @apply list-none space-y-2 pl-0;
+}
+.prose-docs ul > li {
+  @apply relative pl-5;
+}
+.prose-docs ul > li::before {
+  content: '';
+  @apply absolute top-[0.7em] left-1 h-1.5 w-1.5 -skew-x-12 rounded-[1px] bg-primary;
+}
+/* Ordered lists are steps: a slanted counter beside each item. */
+.prose-docs ol {
+  @apply list-none space-y-5 pl-0;
+  counter-reset: step;
+}
+.prose-docs ol > li {
+  @apply relative min-h-7 pl-11;
+  counter-increment: step;
+}
+.prose-docs ol > li::before {
+  content: counter(step);
+  @apply absolute top-0 left-0 flex h-7 w-7 -skew-x-6 items-center justify-center rounded-md bg-primary/10 font-mono text-xs font-bold text-primary ring-1 ring-primary/30;
+}
+.prose-docs li > * + * {
+  @apply mt-2;
+}
+.prose-docs ol > li > p:first-child > strong:only-child {
+  @apply block pt-0.5;
+}
+.prose-docs kbd {
+  @apply rounded-md border border-border bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold text-foreground shadow-[0_1px_0_hsl(var(--border))];
+}
+.prose-docs strong {
+  @apply font-semibold text-foreground;
+}
+.prose-docs blockquote:not([class]) {
+  @apply border-l-2 border-primary/40 pl-4 text-muted-foreground italic;
+}
+.prose-docs table {
+  @apply m-0 w-full border-collapse overflow-hidden text-sm;
+}
+.prose-docs th {
+  @apply border-b border-border px-3 py-2 text-left text-xs font-semibold tracking-wide text-muted-foreground uppercase;
+}
+.prose-docs td {
+  @apply border-b border-border px-3 py-2 align-top;
+}
+.prose-docs tr:last-child td {
+  @apply border-b-0;
+}
+
+/* ── Effects ──────────────────────────────────────────────────────────── */
+@keyframes tl-rise {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.animate-rise {
+  animation: tl-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes tl-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes tl-ping {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.6);
+    opacity: 0;
+  }
+}
+@keyframes tl-flow {
+  to {
+    background-position: 24px 0;
+  }
+}
+@keyframes tl-travel {
+  0% {
+    left: 0%;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    left: 100%;
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise {
+    animation: none;
+  }
+}
+
+/* viewport-fit=cover: keep content clear of the notch in landscape. */
+body {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}

@@ -1,4 +1,9 @@
-# Architecture
+---
+title: Architecture
+description: How the engine runs a workflow, and how undo works.
+icon: EssentialsDashboard
+keywords: engine core workspace state snapshots internals packages
+---
 
 xo has no framework knowledge. A generator describes what it needs (`detects`, `inputs`) and what to do (`steps`), and the engine just executes it. Supporting a new stack means writing a generator, not changing xo.
 
@@ -32,5 +37,5 @@ Commands go through `ws.exec()`, which works the same way for dry-run. Because b
 ## Packages
 
 - `@xo/core`: the engine above
-- `@xo-code/cli`: commander CLI, bundled into one file with core (`ts-morph` stays external and is loaded only by `xo/ast-import`)
+- `@betaversion/xo`: commander CLI, bundled into one file with core (`ts-morph` stays external and is loaded only by `xo/ast-import`)
 - `apps/api` + `apps/web` + `apps/vscode`: a registry and browse UI for generators. They point at GitHub sources; the CLI doesn't depend on them.
