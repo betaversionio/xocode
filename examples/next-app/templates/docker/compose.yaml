@@ -1,0 +1,8 @@
+services:
+  {{ inputs.name }}:
+    build:
+      context: ../..
+      dockerfile: apps/{{ inputs.name }}/Dockerfile
+    restart: unless-stopped
+    ports:
+      - "{{ inputs.port }}:{{ inputs.port }}"

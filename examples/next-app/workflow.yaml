@@ -1,0 +1,44 @@
+name: next-app
+description: Next.js 15 + React 19 + Tailwind 4 app in apps/<name>
+
+detects:
+  - file: pnpm-workspace.yaml
+    message: Run this inside a pnpm monorepo (see examples/monorepo)
+  - file: xo.config.yaml
+    message: "xo.config.yaml with `scope:` is missing (examples/monorepo creates it)"
+
+inputs:
+  name:
+    prompt: App name (folder under apps/)?
+    default: web
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  port:
+    default: "3000"
+    pattern: "^[0-9]+$"
+
+steps:
+  - uses: xo/copy
+    with: { from: files/app, to: "apps/{{ inputs.name }}/" }
+  - uses: xo/template
+    with: { from: templates/app, to: "apps/{{ inputs.name }}/" }
+
+  - uses: ../actions/root-script
+    with:
+      name: "dev:{{ inputs.name }}"
+      command: "pnpm --filter @{{ config.scope }}/{{ inputs.name }} dev"
+
+  # Docker only if the monorepo was created with the docker extra
+  - id: docker
+    uses: xo/file-exists
+    with: { path: .dockerignore }
+  - if: steps.docker.outputs.exists
+    uses: xo/template
+    with: { from: templates/docker, to: "apps/{{ inputs.name }}/" }
+  - if: steps.docker.outputs.exists
+    uses: ../actions/compose-include
+    with: { file: "apps/{{ inputs.name }}/compose.yaml" }
+
+  - uses: xo/message
+    with:
+      level: success
+      message: "Added apps/{{ inputs.name }} — pnpm install && pnpm dev:{{ inputs.name }} (http://localhost:{{ inputs.port }})"

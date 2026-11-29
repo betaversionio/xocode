@@ -1,0 +1,26 @@
+name: package
+description: Shared TypeScript library in packages/<name>
+
+detects:
+  - file: pnpm-workspace.yaml
+    message: Run this inside a pnpm monorepo (see examples/monorepo)
+  - file: xo.config.yaml
+    message: "xo.config.yaml with `scope:` is missing (examples/monorepo creates it)"
+
+inputs:
+  name:
+    prompt: Package name (folder under packages/)?
+    required: true
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  description:
+    default: ""
+
+steps:
+  - uses: xo/template
+    with:
+      from: templates/package
+      to: "packages/{{ inputs.name }}/"
+  - uses: xo/message
+    with:
+      level: success
+      message: "Added @{{ config.scope }}/{{ inputs.name }} — add \"@{{ config.scope }}/{{ inputs.name }}\": \"workspace:*\" to a consumer and run pnpm install"

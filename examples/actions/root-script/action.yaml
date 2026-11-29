@@ -1,0 +1,11 @@
+name: root-script
+description: Add (or update) a script in the root package.json
+inputs:
+  name: { required: true }
+  command: { required: true }
+steps:
+  - uses: xo/json
+    with:
+      file: package.json
+      path: "scripts.{{ inputs.name }}"
+      value: "{{ inputs.command }}"

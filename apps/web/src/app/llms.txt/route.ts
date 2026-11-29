@@ -2,23 +2,21 @@ import { NextResponse } from "next/server";
 
 const content = `# xo
 
-> xo is a universal workflow engine for developers. Install it once, then run generators from any GitHub repo to scaffold projects, add features, and automate repetitive setup — for any framework or language.
+> xo runs generator workflows from GitHub repos or local folders against a project. One command: \`xo <source>\` (e.g. \`xo @github/owner/repo/path\`, \`xo ./local-generator\`). A generator is a folder with a workflow.yaml (name, detects, requires, conflicts, inputs, steps). Every file change is snapshotted, so \`xo undo\` reverts the last run, and edits are idempotent.
 
 ## Getting started
 
-- [Getting Started](https://xocode.dev/docs/getting-started): Install xo, scaffold a project, add features, preview with --dry-run, and view history.
+- [Getting Started](https://xocode.dev/docs/getting-started): Install (npm i -g @xo-code/cli), run a generator, scaffold into a new dir with --dir, preview with --dry-run, history and undo, links.
 
 ## Building generators
 
-- [Creating a Generator](https://xocode.dev/docs/creating-generators): How to write a workflow.yaml, define inputs, jobs, and steps to build a reusable generator.
-- [Workflow Reference](https://xocode.dev/docs/workflows): Complete reference for all workflow.yaml fields — name, on, inputs (with types and validation), jobs, steps (uses/run/if/parallel/id), step outputs, context variables, detects, dependencies, conflicts, provides.
-- [Actions Reference](https://xocode.dev/docs/actions): All built-in xo/* actions — file operations (xo/copy, xo/template, xo/append, xo/inject, xo/replace, xo/json, xo/env), code actions (xo/ast-import), package actions (xo/install-pkg), execution (xo/run, xo/script), prompt (xo/prompt), detection actions, and custom prompt actions.
-- [Signals & Detection](https://xocode.dev/docs/signals): Pre-flight detects rules and detection actions (xo/detect-pm, xo/detect-lang, xo/file-exists, xo/pkg-installed, xo/read-json) with context variables and Handlebars template usage.
+- [Creating a Generator](https://xocode.dev/docs/creating-generators): Generator layout, multiple generators per repo (addressed by subpath), xo init, testing locally, publishing and pinning tags.
+- [Workflow Reference](https://xocode.dev/docs/workflows): workflow.yaml fields: detects (file/pkg rules), requires/conflicts, inputs (text/select/multiselect/confirm + validation), steps (uses/run/with/id/if/name/parallel), expressions ({{ }} Handlebars in strings; if: is plain JavaScript over inputs/steps/config/env), undo and idempotency.
+- [Actions Reference](https://xocode.dev/docs/actions): Built-ins: xo/copy, xo/template, xo/append, xo/inject, xo/replace, xo/json, xo/env, xo/ast-import, xo/install-pkg, xo/script, xo/detect-pm, xo/detect-lang, xo/file-exists, xo/pkg-installed, xo/read-json, xo/ask, xo/message. Custom composite (action.yaml with steps) and node (main: index.js, receives { inputs, cwd, actionDir, dryRun, env, track }) actions.
 
 ## Tools
 
-- [CLI Reference](https://xocode.dev/docs/cli-reference): Full reference for xo create, xo add, xo run, xo undo, xo history, xo link, xo registry, and xo cache commands.
-- [Config Reference](https://xocode.dev/docs/config): xo.config.yaml structure (template, features, namespace blocks), .xo/state.json schema for undo support, and global ~/.xo/ machine config.
+- [CLI Reference](https://xocode.dev/docs/cli-reference): xo <source> options (-i, --dir, --dry-run, --fresh), source formats (@github/owner/repo[/path][@tag|#branch], ./path, linked name), undo, history, link/unlink/links, init, cache, config (githubToken, autoUpdate), and the files xo uses (.xo/state.json, .xo/snapshots, xo.config.yaml, ~/.xo).
 
 ## Optional
 

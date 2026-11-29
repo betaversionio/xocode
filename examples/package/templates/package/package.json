@@ -1,0 +1,28 @@
+{
+  "name": "@{{ config.scope }}/{{ inputs.name }}",
+  "version": "0.0.0",
+  "private": true,
+  "description": "{{ inputs.description }}",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch --preserveWatchOutput",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint .",
+    "clean": "rm -rf dist .turbo"
+  },
+  "devDependencies": {
+    "@{{ config.scope }}/eslint-config": "workspace:*",
+    "@{{ config.scope }}/typescript-config": "workspace:*",
+    "eslint": "^10.16.0",
+    "typescript": "^5.9.3"
+  }
+}

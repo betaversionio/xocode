@@ -1,313 +1,149 @@
-# Workflow Reference
+# Writing generators
 
-A workflow is a YAML file that composes actions into a sequence with inputs, conditionals, and jobs. Workflows are the core unit of xo — every `xo add`, `xo create`, and `xo run` command executes a workflow.
+A generator is a folder with a `workflow.yaml`. It usually lives in a GitHub repo, next to the templates and files it uses.
 
----
+```
+my-generator/
+├── workflow.yaml
+├── templates/        # rendered with Handlebars (xo/template)
+├── files/            # copied as-is (xo/copy)
+└── actions/          # optional custom actions
+```
 
-## `workflow.yaml` — Full Reference
+You run it with:
+
+```bash
+xo @github/me/my-generator          # repo root
+xo @github/me/generators/stripe     # a subfolder: one repo can hold many generators
+xo ./my-generator                   # local folder
+```
+
+There is one command. A generator that scaffolds a new project and one that adds a feature to an existing one are the same kind of thing. Use `--dir` to run in another directory, for example a new project folder.
+
+Start a new generator with `xo init my-generator`.
+
+## workflow.yaml
 
 ```yaml
-name: payment/stripe
-on: [add]
-description: Add Stripe payment processing to an existing project
+name: stripe                 # used by history, requires/conflicts (default: folder name)
+description: Add Stripe checkout
 
-detects:
+detects:                     # all must pass, or xo refuses to run
   - file: package.json
-    exists: true
   - pkg: next
-    exists: true
+    matches: "^\\^?1[45]"
 
-dependencies:
-  - auth/jwt
-
-conflicts:
-  - payment/paddle
-
-provides:
-  - payment
+requires: [prisma]           # workflows that must already have run here
+conflicts: [paddle]          # workflows that must not have run here
 
 inputs:
-  secretKey:
-    prompt: "Stripe secret key?"
-    required: true
-  webhookSecret:
-    prompt: "Stripe webhook secret?"
-    required: false
+  route:
+    prompt: Checkout route?
+    default: /checkout
+  mode:
+    type: select
+    choices: [subscription, one-time]
+    default: subscription
 
-jobs:
-  detect:
-    steps:
-      - uses: xo/detect-pm
-        id: pm
-      - uses: xo/pkg-installed
-        id: hasNext
-        with:
-          pkg: next
+steps:
+  - id: pm
+    uses: xo/detect-pm
 
-  install:
-    needs: [detect]
-    steps:
-      - uses: xo/install-pkg
-        with:
-          pkg: stripe
+  - uses: xo/install-pkg
+    with:
+      pkg: stripe @stripe/stripe-js
 
-      - uses: xo/env
-        with:
-          file: .env.example
-          variables:
-            STRIPE_SECRET_KEY: ""
-            STRIPE_WEBHOOK_SECRET: ""
+  - uses: xo/template
+    with:
+      from: templates/checkout.ts
+      to: "app{{ inputs.route }}/route.ts"
 
-  configure:
-    needs: [install]
-    steps:
-      - if: "steps.hasNext.outputs.installed == true"
-        uses: xo/copy
-        with:
-          from: templates/stripe-route.ts
-          to: app/api/stripe/route.ts
+  - if: inputs.mode === 'subscription'
+    uses: xo/template
+    with:
+      from: templates/webhook.ts
+      to: app/api/stripe/webhook/route.ts
 
-      - uses: xo/ast-import
-        with:
-          file: src/app.module.ts
-          import: StripeModule
-          from: ./stripe/stripe.module
-
-      - run: "{{steps.pm.outputs.value}} db:push"
+  - uses: xo/env
+    with:
+      variables:
+        STRIPE_SECRET_KEY: ""
 ```
 
----
+### `detects`
 
-## Fields
+Each rule checks one thing in the target project:
 
-### `name`
-
-Namespaced identifier. Used when calling `xo add <name>` or `xo create <name>`.
-
-```yaml
-name: payment/stripe
-```
-
----
-
-### `on`
-
-Trigger(s) that activate this workflow.
-
-```yaml
-on: [add]           # xo add payment/stripe
-on: [create]        # xo create payment/stripe
-on: [run]           # xo run payment/stripe
-on: [add, run]      # both
-```
-
----
+| Rule | Passes when |
+|---|---|
+| `file: path` | the file or dir exists |
+| `pkg: name` | the package is in package.json (deps, devDeps or peerDeps) |
+| `exists: false` | added to either rule above: passes when the file or package is **absent** |
+| `equals: "^15.0.0"` | the value equals this. For `pkg` the value is the version range, for `file` it's the path |
+| `matches: "regex"` | the value matches the regex |
+| `message: "..."` | shown instead of the rule when it fails |
 
 ### `inputs`
 
-Named inputs collected interactively from the user before jobs run.
-
-```yaml
-inputs:
-  componentName:
-    prompt: "Component name?"
-    required: true
-  variant:
-    prompt: "Choose variant"
-    type: select
-    choices: [primary, secondary, ghost]
-    default: primary
-  confirmSetup:
-    prompt: "Continue with setup?"
-    type: confirm
-```
-
-Input types:
-
-| Type | Description |
+| Field | Meaning |
 |---|---|
-| `input` | Free text (default) |
-| `select` | Single choice from a list |
-| `confirm` | Yes / no |
-| `multiselect` | Multiple choices |
+| `type` | `text` (default), `select`, `multiselect`, `confirm` |
+| `prompt` | question shown (falls back to `description`, then the key) |
+| `default` | used without prompting. A multiselect default can be a list or `"a,b"` |
+| `choices` | for select/multiselect: `[a, b]` or `[{ value: a, label: A }]` |
+| `required`, `pattern`, `min`, `max` | text validation |
 
----
-
-### `jobs`
-
-A workflow contains one or more named jobs. Jobs run sequentially. Use `needs` to declare an explicit dependency order.
-
-```yaml
-jobs:
-  detect:
-    steps: [...]
-  install:
-    needs: [detect]
-    steps: [...]
-  configure:
-    needs: [install]
-    steps: [...]
-```
-
----
+Each input is resolved in this order: `-i key=value` on the command line, then `default`, then an interactive prompt. Values from `-i` and `default` are validated too. If an input has no value and there's no TTY to prompt on, the run fails and names the missing input.
 
 ### `steps`
 
-Each step runs a `uses` action or an inline `run` command.
+Steps run top to bottom. Each step has exactly one of `uses` or `run`.
 
-**Using an action:**
-
-```yaml
-- uses: xo/install-pkg
-  with:
-    pkg: stripe
-```
-
-**Running a shell command:**
-
-```yaml
-- run: pnpm db:push
-```
-
-**Naming a step (for logs):**
-
-```yaml
-- name: Install Stripe SDK
-  uses: xo/install-pkg
-  with:
-    pkg: stripe
-```
-
-**Capturing step output with `id`:**
-
-```yaml
-- uses: xo/detect-pm
-  id: pm
-```
-
-Later steps reference it as `steps.pm.outputs.value`.
-
-**Conditional step:**
-
-```yaml
-- if: "steps.hasNext.outputs.installed == true"
-  uses: xo/copy
-  with:
-    from: templates/route.ts
-    to: app/api/stripe/route.ts
-```
-
-`if` expressions support `==`, `!=`, `&&`, `||`.
-
----
-
-## Step Outputs
-
-Detection actions produce outputs that later steps can read. Assign an `id` to a step to capture its outputs.
-
-```yaml
-- uses: xo/detect-pm
-  id: pm
-  # outputs: { value: "pnpm" }
-
-- uses: xo/pkg-installed
-  id: hasNext
-  with:
-    pkg: next
-  # outputs: { installed: true, version: "^14.0.0" }
-
-- uses: xo/file-exists
-  id: hasPrisma
-  with:
-    path: prisma/schema.prisma
-  # outputs: { exists: false }
-```
-
-Reference outputs in `if` conditions:
-
-```yaml
-- if: "steps.hasNext.outputs.installed == true"
-  uses: xo/copy
-  ...
-
-- if: "steps.hasPrisma.outputs.exists == false"
-  run: pnpm dlx prisma init
-```
-
-Reference outputs in string values:
-
-```yaml
-- run: "{{steps.pm.outputs.value}} add stripe"
-- uses: xo/copy
-  with:
-    to: "{{steps.lang.outputs.value == 'typescript' ? 'src/stripe.ts' : 'src/stripe.js'}}"
-```
-
----
-
-## Context Variables
-
-Variables available inside any string value using `{{double-braces}}`.
-
-| Namespace | Source |
+| Field | Meaning |
 |---|---|
-| `{{inputs.*}}` | Answers from the input prompts |
-| `{{config.*}}` | Values from `xo.config.yaml` |
-| `{{steps.<id>.outputs.*}}` | Outputs from a previous step with that `id` |
-| `{{env.*}}` | Environment variables |
+| `uses` | `xo/<builtin>`, `./path/to/action` (relative to the generator), or `@github/owner/repo/path` |
+| `with` | arguments for the action. Every string is rendered with Handlebars first |
+| `run` | a shell command, run in the project directory (rendered first) |
+| `id` | stores the step's outputs as `steps.<id>.outputs.*` |
+| `if` | a JavaScript expression. The step runs only when it's truthy |
+| `name` | label shown in the output |
+| `parallel` | consecutive `parallel: true` steps run concurrently |
 
-### Examples
+## Expressions
 
-```yaml
-- uses: xo/copy
-  with:
-    from: templates/component.tsx
-    to: "{{config.ui.componentsDir}}/{{inputs.componentName}}.tsx"
+There are two kinds, and they don't mix.
 
-- run: "{{steps.pm.outputs.value}} add {{inputs.pkg}}"
-
-- uses: xo/env
-  with:
-    file: .env.example
-    variables:
-      DB_URL: "{{env.DATABASE_URL}}"
-```
-
----
-
-## `detects` — Pre-flight Check
-
-Runs before inputs are collected. Use for quick compatibility checks — file existence and package presence only.
+**`{{ }}` in strings** (`with:` values, `run:`, template files, file names) is Handlebars:
 
 ```yaml
-detects:
-  - file: package.json    # checks if file exists at this path
-    exists: true
-  - pkg: react            # checks package.json dependencies
-    exists: true
+to: "src/components/{{ kebabCase inputs.name }}.tsx"
+run: "echo {{ steps.pm.outputs.value }}"
 ```
 
-For richer detection inside the workflow (framework, language, config values), use detection actions in a `detect` job. See [Action Reference](actions.md#detection-actions).
-
----
-
-## Dependencies, Conflicts, Provides
+**`if:`** is plain JavaScript. Don't put `{{ }}` in it:
 
 ```yaml
-dependencies:
-  - database/postgres                   # registry name — runs before this workflow
-  - "@github/my-org/xo-base"           # direct GitHub ref
-  - "@github/my-org/xo-base@v1.0.0"   # pinned to a tag
-
-conflicts:
-  - auth/firebase       # xo aborts if already installed
-
-provides:
-  - auth                # abstract capability tag
+if: inputs.db === 'postgres'
+if: inputs.features.includes('auth') && !steps.next.outputs.installed
 ```
 
----
+A broken `if:`, like a typo or a syntax error, fails the run. It doesn't silently skip the step.
 
-## Idempotency
+Both kinds see the same values:
 
-Workflows are safe to re-run. Each built-in action handles idempotency — see [Action Reference](actions.md#idempotency-rules). For `run:` steps, guard with `if` conditions to prevent duplicate execution.
+| Name | What |
+|---|---|
+| `inputs` | answers to the workflow's inputs (inside a composite action: that action's inputs) |
+| `steps.<id>.outputs` | outputs of earlier steps that had an `id` |
+| `config` | the project's `xo.config.yaml` / `.json`, if there is one (read-only) |
+| `env` | environment variables |
+
+Handlebars helpers: `eq`, `ne`, `and`, `or`, `not`, `includes`, `capitalize`, `camelCase`, `pascalCase`, `kebabCase`, `snakeCase`, `year` (e.g. `2026`), `date` (`YYYY-MM-DD`). A missing value renders as an empty string.
+
+## Undo and re-running
+
+- Every file a step writes is snapshotted first. `xo undo` deletes the files the last run created and restores the ones it changed. This covers files written by built-ins, composite actions, and node actions that call `track()`.
+- `run:` commands and `xo/script` aren't tracked: xo can't know what they touched. `xo/install-pkg` does snapshot `package.json` and the lockfile before installing.
+- If a run fails partway, what it changed so far is still recorded, so `xo undo` cleans it up.
+- File edits are idempotent: `xo/append` and `xo/inject` skip content that's already there, and writes that wouldn't change a file are skipped. Running a generator twice is safe.
+- Writes outside the project directory are refused.

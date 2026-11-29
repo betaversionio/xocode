@@ -1,0 +1,13 @@
+services:
+  {{ inputs.name }}:
+    build:
+      context: ../..
+      dockerfile: apps/{{ inputs.name }}/Dockerfile
+    restart: unless-stopped
+    env_file:
+      - path: ../../.env
+        required: false
+    environment:
+      PORT: "{{ inputs.port }}"
+    ports:
+      - "{{ inputs.port }}:{{ inputs.port }}"

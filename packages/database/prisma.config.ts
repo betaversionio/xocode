@@ -1,5 +1,5 @@
 import { config } from "dotenv";
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
 
 config({ path: "../../.env" });
 
@@ -10,6 +10,8 @@ export default defineConfig({
     seed: "tsx prisma/seed.ts",
   },
   datasource: {
-    url: env("DATABASE_URL"),
+    // Not needed for `prisma generate` (so builds work without a database or .env, e.g. in Docker);
+    // required for migrate / push / studio.
+    url: process.env.DATABASE_URL ?? "",
   },
 });

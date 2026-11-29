@@ -8,10 +8,13 @@ export interface GeneratorData {
   author: { name?: string };
 }
 
+export type GeneratorType = "Project" | "Feature";
+
 export class GeneratorItem extends vscode.TreeItem {
   constructor(
     public readonly name: string,
     public readonly data: GeneratorData,
+    public readonly type: GeneratorType,
   ) {
     super(name, vscode.TreeItemCollapsibleState.None);
 
@@ -30,7 +33,7 @@ export class GeneratorItem extends vscode.TreeItem {
 
     this.command = {
       title: "Run",
-      command: "xo.runFeature",
+      command: "xo.run",
       arguments: [this],
     };
   }
@@ -44,7 +47,7 @@ export class GeneratorTreeProvider implements vscode.TreeDataProvider<GeneratorI
 
   constructor(
     private readonly registryUrl: string,
-    private readonly type: "Project" | "Feature",
+    private readonly type: GeneratorType,
   ) {}
 
   refresh() {
@@ -60,7 +63,7 @@ export class GeneratorTreeProvider implements vscode.TreeDataProvider<GeneratorI
     if (this.cache.length === 0) {
       this.cache = await this.fetchGenerators();
     }
-    return this.cache.map((g) => new GeneratorItem(g.name, g));
+    return this.cache.map((g) => new GeneratorItem(g.name, g, this.type));
   }
 
   private async fetchGenerators(): Promise<GeneratorData[]> {

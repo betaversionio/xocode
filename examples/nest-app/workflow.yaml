@@ -1,0 +1,48 @@
+name: nest-app
+description: NestJS 11 API (SWC builder) in apps/<name>; wires in packages/database when present
+
+detects:
+  - file: pnpm-workspace.yaml
+    message: Run this inside a pnpm monorepo (see examples/monorepo)
+  - file: xo.config.yaml
+    message: "xo.config.yaml with `scope:` is missing (examples/monorepo creates it)"
+
+inputs:
+  name:
+    prompt: App name (folder under apps/)?
+    default: api
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  port:
+    default: "3001"
+    pattern: "^[0-9]+$"
+
+steps:
+  # If the database generator already ran, the package.json template adds @scope/database
+  - id: db
+    uses: xo/file-exists
+    with: { path: packages/database/package.json }
+
+  - uses: xo/copy
+    with: { from: files/app, to: "apps/{{ inputs.name }}/" }
+  - uses: xo/template
+    with: { from: templates/app, to: "apps/{{ inputs.name }}/" }
+
+  - uses: ../actions/root-script
+    with:
+      name: "dev:{{ inputs.name }}"
+      command: "pnpm --filter @{{ config.scope }}/{{ inputs.name }} dev"
+
+  - id: docker
+    uses: xo/file-exists
+    with: { path: .dockerignore }
+  - if: steps.docker.outputs.exists
+    uses: xo/template
+    with: { from: templates/docker, to: "apps/{{ inputs.name }}/" }
+  - if: steps.docker.outputs.exists
+    uses: ../actions/compose-include
+    with: { file: "apps/{{ inputs.name }}/compose.yaml" }
+
+  - uses: xo/message
+    with:
+      level: success
+      message: "Added apps/{{ inputs.name }} — pnpm install && pnpm dev:{{ inputs.name }} (http://localhost:{{ inputs.port }}/api/health)"

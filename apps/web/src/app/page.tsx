@@ -33,12 +33,12 @@ const features = [
   {
     icon: GitBranch,
     title: "Declarative generators",
-    desc: "Define everything as a generator.yaml manifest. No code required — just declare what to copy, render, inject, or merge.",
+    desc: "A generator is a workflow.yaml: inputs plus a list of steps that copy, render, inject, or merge. No code required.",
   },
   {
     icon: Zap,
-    title: "Signal-based introspection",
-    desc: "xo scans your project and builds a signal map — file presence, detected framework, package manager, dependencies. Generators adapt automatically.",
+    title: "Adapts to the project",
+    desc: "detects rules guard where a generator can run, and detection steps (package manager, language, installed packages) let it branch with plain if: expressions.",
   },
   {
     icon: Layers,
@@ -48,12 +48,12 @@ const features = [
   {
     icon: RefreshCcw,
     title: "Idempotent & undoable",
-    desc: "Every operation is recorded with before-snapshots. Run xo undo to instantly revert any generator application.",
+    desc: "Every file is snapshotted before it changes, edits never duplicate on re-run, and xo undo reverts the last run — even one that failed halfway.",
   },
   {
     icon: Package,
     title: "GitHub-native registry",
-    desc: "Publish a generator by pushing generator.yaml to any GitHub repo. No registry account, no upload step — just a URL.",
+    desc: "Publish by pushing a workflow.yaml to any GitHub repo. Run it with xo @github/owner/repo — no account, no upload step.",
   },
   {
     icon: Terminal,
@@ -62,37 +62,38 @@ const features = [
   },
 ];
 
-const generatorExample = `name: acme/react-component
-type: feature
-requires:
-  - acme/react-setup
+const generatorExample = `name: react-component
+requires: [react-setup]
 detects:
-  - signal: pkg:react
-    exists: true
-prompts:
-  - name: componentName
-    type: input
-    message: Component name?
-  - name: withTests
+  - pkg: react
+
+inputs:
+  name:
+    prompt: Component name?
+    required: true
+  withTests:
     type: confirm
-    message: Add a test file?
-actions:
-  - type: template
-    source: templates/component.tsx.hbs
-    target: "src/components/{{pascalCase componentName}}/index.tsx"
-  - type: template
-    source: templates/test.tsx.hbs
-    target: "src/components/{{pascalCase componentName}}/index.test.tsx"
-    if: withTests`;
+    default: true
+
+steps:
+  - uses: xo/template
+    with:
+      from: templates/component.tsx
+      to: "src/components/{{ pascalCase inputs.name }}/index.tsx"
+  - if: inputs.withTests
+    uses: xo/template
+    with:
+      from: templates/test.tsx
+      to: "src/components/{{ pascalCase inputs.name }}/index.test.tsx"`;
 
 const faqs = [
   {
     q: "What makes xo different from Plop or Yeoman?",
-    a: "xo uses a declarative YAML format instead of code, has first-class support for signal-based detection so generators self-configure, and maintains a full undo history. It also uses GitHub repos as a zero-friction registry.",
+    a: "xo uses a declarative YAML format instead of code, runs generators straight from GitHub with no install step, adds features to existing projects safely (idempotent edits), and keeps a full undo history.",
   },
   {
     q: "Do I need to create an account to publish a generator?",
-    a: "No. A generator is just a generator.yaml file in any public GitHub repository. Anyone can run it with xo add <github-user>/<repo>.",
+    a: "No. A generator is just a workflow.yaml in any GitHub repository. Anyone can run it with xo @github/<owner>/<repo>.",
   },
   {
     q: "Can I use xo with any framework or language?",
@@ -100,7 +101,7 @@ const faqs = [
   },
   {
     q: "How does xo undo work?",
-    a: "Before applying any action, xo captures a snapshot of every file it will touch. xo undo replays those snapshots in reverse, restoring the project to its exact previous state.",
+    a: "Before writing a file, xo snapshots it. xo undo deletes the files the last run created and restores the ones it changed. Shell commands (run:) aren't tracked, but package.json and lockfiles are snapshotted before installs.",
   },
 ];
 
@@ -203,7 +204,7 @@ export default function HomePage() {
             className="mt-16 w-full max-w-lg"
           >
             <TerminalBlock
-              commands={["npm install -g xocode", "xo create acme/nextjs-starter", "xo add acme/auth-jwt"]}
+              commands={["npm install -g @xo-code/cli", "xo @github/acme/next-starter --dir my-app", "xo @github/acme/generators/auth"]}
               className="text-left"
             />
           </motion.div>
@@ -297,8 +298,8 @@ export default function HomePage() {
                 </h2>
               </motion.div>
               <motion.p variants={fadeUp} className="leading-relaxed text-muted-foreground">
-                Drop a <code>generator.yaml</code> in any GitHub repo and anyone can
-                run it with <code>xo add</code>. No registry account needed.
+                Drop a <code>workflow.yaml</code> in any GitHub repo and anyone can
+                run it with <code>xo @github/owner/repo</code>. No registry account needed.
               </motion.p>
               <motion.div
                 className="mx-auto grid max-w-3xl gap-3"
@@ -308,7 +309,7 @@ export default function HomePage() {
                 viewport={{ once: true, margin: "-40px" }}
               >
                 {[
-                  "Declare prompts to collect user input",
+                  "Declare inputs, answered by prompt or -i key=value",
                   "Handlebars templates for dynamic filenames and content",
                   "detects rules so generators only run in compatible projects",
                   "requires and conflicts for safe composition",
@@ -339,7 +340,7 @@ export default function HomePage() {
               viewport={{ once: true, margin: "-60px" }}
               transition={{ duration: 0.7, ease }}
             >
-              <CodeBlock code={generatorExample} filename="generator.yaml" lang="yaml" />
+              <CodeBlock code={generatorExample} filename="workflow.yaml" lang="yaml" />
             </motion.div>
           </div>
         </div>

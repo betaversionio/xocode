@@ -1,0 +1,89 @@
+name: monorepo
+description: pnpm + Turborepo monorepo with shared TypeScript, ESLint and Prettier configs
+
+detects:
+  - file: package.json
+    exists: false
+    message: This folder already has a package.json — run with --dir <new-folder>
+
+inputs:
+  name:
+    prompt: Project name?
+    required: true
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  scope:
+    prompt: "npm scope for workspace packages (without @)?"
+    required: true
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  description:
+    default: ""
+  author:
+    prompt: Author (for LICENSE)?
+    default: ""
+  githubOwner:
+    prompt: GitHub user/team for CODEOWNERS (blank to skip)?
+    default: ""
+  nodeVersion:
+    default: "26"
+    pattern: "^[0-9]+$"
+  extras:
+    type: multiselect
+    prompt: Include
+    choices:
+      - { value: github, label: ".github (PR/issue templates, CODEOWNERS)" }
+      - { value: vscode, label: ".vscode (settings, tasks, extensions)" }
+      - { value: claude, label: ".claude skills (commit, pr, review, fix, typecheck)" }
+      - { value: docker, label: "Docker (.dockerignore; app generators add Dockerfiles)" }
+      - { value: license, label: "MIT LICENSE" }
+    default: [github, vscode, claude, docker, license]
+  install:
+    type: confirm
+    prompt: Run pnpm install and git init?
+    default: true
+
+steps:
+  # ── root ──
+  - uses: xo/copy
+    with: { from: files/base, to: . }
+  - uses: xo/template
+    with: { from: templates/root, to: . }
+
+  # ── shared configs: packages/config/{typescript,eslint,prettier} ──
+  - uses: xo/copy
+    with: { from: files/config, to: packages/config }
+  - uses: xo/template
+    with: { from: templates/config, to: packages/config }
+
+  # ── extras ──
+  - if: inputs.extras.includes('github')
+    uses: xo/copy
+    with: { from: files/github, to: . }
+  - if: inputs.extras.includes('github') && inputs.githubOwner
+    uses: xo/template
+    with: { from: templates/github/.github/CODEOWNERS, to: .github/CODEOWNERS }
+  - if: inputs.extras.includes('github')
+    uses: xo/template
+    with: { from: templates/github/.github/ISSUE_TEMPLATE, to: .github/ISSUE_TEMPLATE }
+  - if: inputs.extras.includes('vscode')
+    uses: xo/copy
+    with: { from: files/vscode, to: . }
+  - if: inputs.extras.includes('claude')
+    uses: xo/copy
+    with: { from: files/claude, to: . }
+  - if: inputs.extras.includes('docker')
+    uses: xo/copy
+    with: { from: files/docker, to: . }
+  - if: inputs.extras.includes('license')
+    uses: xo/template
+    with: { from: templates/license/LICENSE, to: LICENSE }
+
+  # ── install ──
+  - if: inputs.install
+    run: pnpm install
+  - if: inputs.install
+    run: git init -q && git add -A && (git commit -qm "🎉 initial commit" || echo "git commit skipped (no git identity?)")
+
+  - uses: xo/message
+    with:
+      level: success
+      message: "{{ inputs.name }} is ready. Add apps with the next-app / nest-app / package / database generators."

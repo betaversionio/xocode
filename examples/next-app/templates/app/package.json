@@ -1,0 +1,30 @@
+{
+  "name": "@{{ config.scope }}/{{ inputs.name }}",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --port {{ inputs.port }}",
+    "build": "next build",
+    "start": "next start --port {{ inputs.port }}",
+    "type-check": "tsc --noEmit",
+    "lint": "eslint .",
+    "clean": "rm -rf .next .turbo"
+  },
+  "dependencies": {
+    "next": "^15.5.29",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@{{ config.scope }}/eslint-config": "workspace:*",
+    "@{{ config.scope }}/typescript-config": "workspace:*",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "eslint": "^10.16.0",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3"
+  }
+}

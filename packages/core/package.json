@@ -1,7 +1,7 @@
 {
   "name": "@xo/core",
   "version": "0.1.0",
-  "description": "xo engine — signal scanner, action runner, generator runner",
+  "description": "xo engine — loads and runs generator workflows",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
@@ -18,21 +18,20 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "fs-extra": "^11.2.0",
-    "handlebars": "^4.7.8",
+    "fs-extra": "^11.4.1",
+    "handlebars": "^4.7.10",
     "prompts": "^2.4.2",
     "tar": "^6.2.1",
     "ts-morph": "^24.0.0",
-    "yaml": "^2.7.0"
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@types/fs-extra": "^11.0.4",
-    "@types/inquirer": "^9.0.7",
-    "@types/node": "^22.0.0",
+    "@types/node": "^22.20.7",
     "@types/prompts": "^2.4.9",
     "@types/tar": "^6.1.13",
     "@xo/typescript-config": "workspace:*",
-    "tsup": "^8.3.0",
+    "tsup": "^8.5.1",
     "typescript": "^5.9.3"
   }
 }

@@ -1,0 +1,3 @@
+# Each app/package keeps its own compose.yaml; this file just includes them.
+include:
+  # xo:include-end

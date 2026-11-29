@@ -1,11 +1,15 @@
 {
   "name": "@xo/vscode",
   "displayName": "xo",
-  "description": "xo generator engine — scaffold and extend any project from VS Code",
+  "description": "Browse xo generators and run them from VS Code",
   "version": "0.1.0",
   "publisher": "xo",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Other"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
   "main": "dist/extension.js",
   "contributes": {
     "viewsContainers": {
@@ -20,40 +24,49 @@
     "views": {
       "xo-sidebar": [
         {
-          "id": "xo.templates",
-          "name": "Templates",
-          "description": "Project templates (xo create)"
+          "id": "xo.projects",
+          "name": "Projects",
+          "description": "Generators that scaffold a new project"
         },
         {
           "id": "xo.features",
           "name": "Features",
-          "description": "Add features (xo add)"
+          "description": "Generators that add to an existing project"
         }
       ]
     },
     "commands": [
-      { "command": "xo.refresh", "title": "xo: Refresh", "icon": "$(refresh)" },
-      { "command": "xo.runTemplate", "title": "xo: Create from Template" },
-      { "command": "xo.runFeature", "title": "xo: Add Feature" },
-      { "command": "xo.openSettings", "title": "xo: Open Settings" }
+      {
+        "command": "xo.refresh",
+        "title": "xo: Refresh",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "xo.run",
+        "title": "xo: Run Generator",
+        "icon": "$(play)"
+      },
+      {
+        "command": "xo.undo",
+        "title": "xo: Undo Last Run"
+      },
+      {
+        "command": "xo.openSettings",
+        "title": "xo: Open Settings"
+      }
     ],
     "menus": {
       "view/title": [
         {
           "command": "xo.refresh",
-          "when": "view == xo.templates || view == xo.features",
+          "when": "view == xo.projects || view == xo.features",
           "group": "navigation"
         }
       ],
       "view/item/context": [
         {
-          "command": "xo.runTemplate",
-          "when": "view == xo.templates && viewItem == generator",
-          "group": "inline"
-        },
-        {
-          "command": "xo.runFeature",
-          "when": "view == xo.features && viewItem == generator",
+          "command": "xo.run",
+          "when": "(view == xo.projects || view == xo.features) && viewItem == generator",
           "group": "inline"
         }
       ]
@@ -75,11 +88,11 @@
     "type-check": "tsc --noEmit",
     "clean": "rm -rf dist"
   },
-  "dependencies": {},
   "devDependencies": {
-    "@types/vscode": "^1.85.0",
+    "@types/node": "^22.20.7",
+    "@types/vscode": "^1.146.0",
     "@xo/typescript-config": "workspace:*",
-    "esbuild": "^0.24.0",
+    "esbuild": "^0.28.2",
     "typescript": "^5.9.3"
   }
 }

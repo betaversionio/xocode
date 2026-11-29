@@ -7,8 +7,11 @@ export default defineConfig({
   dts: false,
   clean: true,
   sourcemap: false,
+  minify: true,
   // Bundle @xo/core (workspace package) and all other deps into a single file
-  noExternal: [/^@xo\//, "commander", "chalk", "ora", "fs-extra", "yaml", "prompts", "handlebars", "ts-morph"],
+  // ts-morph is kept external — it bundles the TypeScript compiler (~12 MB)
+  noExternal: [/^@xo\//, "commander", "chalk", "fs-extra", "yaml", "prompts", "handlebars"],
+  loader: { ".md": "text" }, // bundles skills/xo/*.md for `xo skill`
   define: {
     __PKG_VERSION__: JSON.stringify(pkg.version),
   },

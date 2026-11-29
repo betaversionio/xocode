@@ -12,9 +12,9 @@ allowed-tools:
   - Write
 ---
 
-Generate a new NestJS module named `$ARGUMENTS` in `apps/api/src/modules/<name>/`.
+Generate a new NestJS module named `$ARGUMENTS` in `apps/api/src/<name>/`.
 
-1. First, read an existing module (e.g. `apps/api/src/modules/user/`) to match the project's conventions for:
+1. First, read an existing module (e.g. `apps/api/src/generators/`) to match the project's conventions for:
    - File structure
    - Import style
    - Decorator usage

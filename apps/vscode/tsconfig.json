@@ -5,7 +5,13 @@
     "moduleResolution": "Node",
     "outDir": "./dist",
     "rootDir": "./src",
-    "noEmit": false
+    "noEmit": false,
+    "types": [
+      "node",
+      "vscode"
+    ]
   },
-  "include": ["src"]
+  "include": [
+    "src"
+  ]
 }

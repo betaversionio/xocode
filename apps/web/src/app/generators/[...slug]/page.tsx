@@ -7,7 +7,7 @@ import {
   Download, ExternalLink, Tag, Calendar, User,
   GitBranch, Package, Puzzle, Boxes, ChevronRight,
 } from "lucide-react";
-import { getGenerator, fetchGithubReadme, fetchGeneratorJson } from "@/lib/api";
+import { getGenerator, fetchGithubReadme, fetchWorkflow, githubSource } from "@/lib/api";
 import { CopyCommand } from "@/components/generators/copy-command";
 import { cn } from "@/lib/utils";
 
@@ -42,12 +42,13 @@ export default async function GeneratorDetailPage({ params }: PageProps) {
 
   const isProject = generator.type === "Project";
 
-  const [readme, genJson] = await Promise.all([
+  const [readme, workflow] = await Promise.all([
     fetchGithubReadme(generator.githubUrl),
-    fetchGeneratorJson(generator.githubUrl),
+    fetchWorkflow(generator.githubUrl),
   ]);
 
-  const command = isProject ? `xo create ${generator.name}` : `xo add ${generator.name}`;
+  const source = githubSource(generator.githubUrl);
+  const command = source ? `xo ${source}` : null;
 
   return (
     <div className="min-h-screen">
@@ -200,14 +201,18 @@ export default async function GeneratorDetailPage({ params }: PageProps) {
                   isProject ? "bg-primary/5 text-primary" : "bg-violet-500/5 text-violet-500",
                 )}
               >
-                {isProject ? "Create project" : "Add to project"}
+                Run it
               </div>
               <div className="p-4">
-                <CopyCommand command={command} />
+                {command ? (
+                  <CopyCommand command={command} />
+                ) : (
+                  <p className="text-xs text-destructive">Couldn&apos;t derive an xo source from {generator.githubUrl}</p>
+                )}
                 <p className="mt-2.5 text-xs text-muted-foreground leading-relaxed">
                   {isProject
-                    ? "Scaffolds a new project in the current directory."
-                    : "Applies this feature to your existing project."}
+                    ? <>Add <code>--dir my-app</code> to scaffold into a new folder.</>
+                    : "Run it inside your project. Undo with xo undo."}
                 </p>
               </div>
             </div>
@@ -232,16 +237,16 @@ export default async function GeneratorDetailPage({ params }: PageProps) {
             )}
 
             {/* Dependencies */}
-            {genJson && (genJson.requires?.length || genJson.conflicts?.length) ? (
+            {workflow && (workflow.requires?.length || workflow.conflicts?.length) ? (
               <div className="rounded-xl border border-border bg-card p-5 space-y-4">
                 <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Dependencies</p>
-                {genJson.requires && genJson.requires.length > 0 && (
+                {workflow.requires && workflow.requires.length > 0 && (
                   <div>
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                       <Package className="h-3.5 w-3.5" /> Requires
                     </p>
                     <div className="space-y-1">
-                      {genJson.requires.map((dep) => (
+                      {workflow.requires.map((dep) => (
                         <Link key={dep} href={`/generators/${dep}`}
                           className="block rounded-md bg-muted px-3 py-1.5 font-mono text-xs text-muted-foreground hover:text-foreground transition-colors">
                           {dep}
@@ -250,13 +255,13 @@ export default async function GeneratorDetailPage({ params }: PageProps) {
                     </div>
                   </div>
                 )}
-                {genJson.conflicts && genJson.conflicts.length > 0 && (
+                {workflow.conflicts && workflow.conflicts.length > 0 && (
                   <div>
                     <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-destructive">
                       <Puzzle className="h-3.5 w-3.5" /> Conflicts with
                     </p>
                     <div className="space-y-1">
-                      {genJson.conflicts.map((dep) => (
+                      {workflow.conflicts.map((dep) => (
                         <span key={dep}
                           className="block rounded-md bg-destructive/10 px-3 py-1.5 font-mono text-xs text-destructive">
                           {dep}

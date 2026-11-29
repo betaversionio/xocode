@@ -7,13 +7,22 @@
     "dev:web": "pnpm --filter @xo/web dev",
     "dev:vscode": "pnpm --filter @xo/vscode dev",
     "dev:core": "pnpm --filter @xo/core dev",
-    "dev:cli": "pnpm --filter xocode dev",
-    "publish:cli": "pnpm --filter xocode build && pnpm --filter xocode publish --access public --no-git-checks",
+    "dev:cli": "pnpm --filter @xo-code/cli dev",
+    "dev:xo": "pnpm build:cli && pnpm --filter @xo/core --filter @xo-code/cli --parallel dev",
+    "build:cli": "pnpm --filter @xo/core build && pnpm --filter @xo-code/cli build",
+    "link:cli": "pnpm build:cli && cd packages/cli && (npm link --silent || { echo \"✖ npm link failed: $(npm prefix -g) is not writable. Use nvm, or run: npm config set prefix ~/.npm-global (and add ~/.npm-global/bin to PATH)\"; exit 1; }) && echo \"✔ xo $(xo --version) linked → $(command -v xo)\"",
+    "unlink:cli": "npm unlink -g @xo-code/cli",
+    "link:examples": "for g in monorepo package next-app nest-app database; do node packages/cli/dist/index.js link examples/$g --as $g; done",
+    "test:examples": "pnpm build:cli && bash scripts/test-examples.sh",
+    "publish:cli": "pnpm --filter @xo-code/cli build && pnpm --filter @xo-code/cli publish --access public --no-git-checks",
+    "pack:cli": "pnpm --filter @xo-code/cli pack --dry-run",
     "build": "turbo build",
     "lint": "turbo lint",
     "type-check": "turbo type-check",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "deps": "ncu --workspaces --root -i",
+    "deps:safe": "ncu --workspaces --root -u --target minor && pnpm install",
     "db:generate": "pnpm --filter @xo/database db:generate",
     "db:migrate": "pnpm --filter @xo/database db:migrate",
     "db:push": "pnpm --filter @xo/database db:push",
@@ -22,22 +31,11 @@
     "clean": "turbo clean && rm -rf node_modules"
   },
   "devDependencies": {
-    "prettier": "^3.8.3",
-    "turbo": "^2.9.6",
+    "prettier": "^3.10.1",
+    "turbo": "^2.11.13",
     "typescript": "^5.9.3"
   },
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "@swc/core",
-      "@nestjs/core",
-      "@prisma/client",
-      "@prisma/engines",
-      "prisma",
-      "argon2",
-      "esbuild"
-    ]
-  },
-  "packageManager": "pnpm@10.33.2",
+  "packageManager": "pnpm@12.24.0",
   "engines": {
     "node": ">=20.0.0"
   }

@@ -1,0 +1,4 @@
+# Values read by xo generators as config.* (e.g. examples/next-app uses config.scope).
+name: {{ inputs.name }}
+scope: {{ inputs.scope }}
+node: "{{ inputs.nodeVersion }}"

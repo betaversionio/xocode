@@ -1,0 +1,53 @@
+name: database
+description: Prisma 7 + PostgreSQL package (packages/database) with a local Postgres via docker compose
+
+detects:
+  - file: pnpm-workspace.yaml
+    message: Run this inside a pnpm monorepo (see examples/monorepo)
+  - file: xo.config.yaml
+    message: "xo.config.yaml with `scope:` is missing (examples/monorepo creates it)"
+  - file: packages/database
+    exists: false
+    message: packages/database already exists
+
+inputs:
+  port:
+    prompt: Local Postgres port?
+    default: "5432"
+    pattern: "^[0-9]+$"
+
+steps:
+  - uses: xo/copy
+    with: { from: files/package, to: packages/database/ }
+  - uses: xo/template
+    with: { from: templates/package, to: packages/database/ }
+
+  - uses: xo/env
+    with:
+      file: .env.example
+      variables:
+        DATABASE_URL: "postgresql://postgres:postgres@localhost:{{ inputs.port }}/{{ config.name }}"
+  - uses: xo/env
+    with:
+      file: .env
+      variables:
+        DATABASE_URL: "postgresql://postgres:postgres@localhost:{{ inputs.port }}/{{ config.name }}"
+
+  # root scripts (call the package directly, so no turbo tasks needed)
+  - uses: ../actions/root-script
+    with: { name: "db:generate", command: "pnpm --filter @{{ config.scope }}/database db:generate" }
+  - uses: ../actions/root-script
+    with: { name: "db:migrate", command: "pnpm --filter @{{ config.scope }}/database db:migrate" }
+  - uses: ../actions/root-script
+    with: { name: "db:push", command: "pnpm --filter @{{ config.scope }}/database db:push" }
+  - uses: ../actions/root-script
+    with: { name: "db:studio", command: "pnpm --filter @{{ config.scope }}/database db:studio" }
+
+  # local Postgres
+  - uses: ../actions/compose-include
+    with: { file: packages/database/compose.yaml }
+
+  - uses: xo/message
+    with:
+      level: success
+      message: "Added @{{ config.scope }}/database — pnpm install && docker compose up -d postgres && pnpm db:push"

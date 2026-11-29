@@ -1,432 +1,188 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { CodeBlock } from "@/components/code-block";
 import { Callout } from "@/components/callout";
+import { DocHeader, DocSection, DocTable, P } from "@/components/docs-ui";
 
 export const metadata: Metadata = { title: "Workflow Reference" };
 
-const fullExample = `name: payment/stripe
-on: [add]
-description: Add Stripe payment processing to an existing project
+const full = `name: stripe                 # used by history, requires/conflicts (default: folder name)
+description: Add Stripe checkout
 
-detects:
+detects:                     # all must pass, or xo refuses to run
   - file: package.json
-    exists: true
   - pkg: next
-    exists: true
+    matches: "^\\\\^?1[45]"
 
-dependencies:
-  - auth/jwt
-
-conflicts:
-  - payment/paddle
-
-provides:
-  - payment
+requires: [prisma]           # workflows that must already have run here
+conflicts: [paddle]          # workflows that must not have run here
 
 inputs:
-  secretKey:
-    prompt: "Stripe secret key?"
-    required: true
-  webhookSecret:
-    prompt: "Stripe webhook secret?"
-    required: false
-
-jobs:
-  detect:
-    steps:
-      - uses: xo/detect-pm
-        id: pm
-      - uses: xo/pkg-installed
-        id: hasNext
-        with:
-          pkg: next
-
-  install:
-    needs: [detect]
-    steps:
-      - uses: xo/install-pkg
-        with:
-          pkg: stripe
-
-      - uses: xo/env
-        with:
-          file: .env.example
-          variables:
-            STRIPE_SECRET_KEY: ""
-            STRIPE_WEBHOOK_SECRET: ""
-
-  configure:
-    needs: [install]
-    steps:
-      - if: "steps.hasNext.outputs.installed == true"
-        uses: xo/copy
-        with:
-          from: templates/stripe-route.ts
-          to: app/api/stripe/route.ts
-
-      - uses: xo/ast-import
-        with:
-          file: src/app.module.ts
-          import: StripeModule
-          from: ./stripe/stripe.module
-
-      - run: "{{ steps.pm.outputs.value }} db:push"`;
-
-const onExample = `on: [add]           # xo add payment/stripe
-on: [create]        # xo create payment/stripe
-on: [run]           # xo run payment/stripe
-on: [add, run]      # both`;
-
-const inputsExample = `inputs:
-  componentName:
-    prompt: "Component name?"
-    required: true
-    min: 2
-    max: 50
-  variant:
-    prompt: "Choose variant"
+  route:
+    prompt: Checkout route?
+    default: /checkout
+  mode:
     type: select
-    choices: [primary, secondary, ghost]
-    default: primary
-  confirmSetup:
-    prompt: "Continue with setup?"
-    type: confirm
-  features:
-    prompt: "Select features"
-    type: multiselect
-    choices: [auth, payments, analytics]`;
+    choices: [subscription, one-time]
+    default: subscription
 
-const jobsExample = `jobs:
-  detect:
-    steps: [...]
-  install:
-    needs: [detect]
-    steps: [...]
-  configure:
-    needs: [install]
-    steps: [...]`;
+steps:
+  - id: pm
+    uses: xo/detect-pm
 
-const stepsActionExample = `- uses: xo/install-pkg
-  with:
-    pkg: stripe`;
+  - uses: xo/install-pkg
+    with:
+      pkg: stripe @stripe/stripe-js
 
-const stepsRunExample = `- run: pnpm db:push`;
+  - uses: xo/template
+    with:
+      from: templates/checkout.ts
+      to: "app{{ inputs.route }}/route.ts"
 
-const stepsNameExample = `- name: Install Stripe SDK
-  uses: xo/install-pkg
-  with:
-    pkg: stripe`;
+  - if: inputs.mode === 'subscription'
+    uses: xo/template
+    with:
+      from: templates/webhook.ts
+      to: app/api/stripe/webhook/route.ts
 
-const stepsIdExample = `- uses: xo/detect-pm
-  id: pm
+  - uses: xo/env
+    with:
+      variables:
+        STRIPE_SECRET_KEY: ""`;
 
-# Later steps reference: steps.pm.outputs.value`;
+const stringExpr = `to: "src/components/{{ kebabCase inputs.name }}.tsx"
+run: "echo {{ steps.pm.outputs.value }}"`;
 
-const stepsIfExample = `- if: "steps.hasNext.outputs.installed == true"
-  uses: xo/copy
-  with:
-    from: templates/route.ts
-    to: app/api/stripe/route.ts`;
+const ifExpr = `if: inputs.db === 'postgres'
+if: inputs.features.includes('auth') && !steps.next.outputs.installed`;
 
-const stepsParallelExample = `- uses: xo/detect-pm
-  id: pm
-  parallel: true
-- uses: xo/detect-lang
-  id: lang
-  parallel: true
-- uses: xo/pkg-installed
-  id: hasNext
-  parallel: true
-  with:
-    pkg: next
-# ^ all three run concurrently, then the next sequential step runs`;
-
-const stepOutputsExample = `- uses: xo/detect-pm
-  id: pm
-  # outputs: { value: "pnpm" }
-
-- uses: xo/pkg-installed
-  id: hasNext
-  with:
-    pkg: next
-  # outputs: { installed: true, version: "^14.0.0" }
-
-- uses: xo/file-exists
-  id: hasPrisma
-  with:
-    path: prisma/schema.prisma
-  # outputs: { exists: false }
-
-# Use in if:
-- if: "steps.hasNext.outputs.installed == true"
-  uses: xo/copy
-  with:
-    from: templates/route.ts
-    to: app/api/stripe/route.ts
-
-# Use in run:
-- run: "{{ steps.pm.outputs.value }} add stripe"`;
-
-const contextVarsExample = `- uses: xo/copy
-  with:
-    from: templates/component.tsx
-    to: "{{ config.ui.componentsDir }}/{{ inputs.componentName }}.tsx"
-
-- run: "{{ steps.pm.outputs.value }} add {{ inputs.pkg }}"
-
-- uses: xo/env
-  with:
-    file: .env.example
-    variables:
-      DB_URL: "{{ env.DATABASE_URL }}"`;
-
-const detectsExample = `detects:
-  - file: package.json    # checks if file exists at this path
-    exists: true
-  - pkg: react            # checks package.json dependencies
-    exists: true`;
-
-const depsExample = `dependencies:
-  - database/postgres                   # registry name — runs before this workflow
-  - "@github/my-org/xo-base"           # direct GitHub ref
-  - "@github/my-org/xo-base@v1.0.0"   # pinned to a tag
-
-conflicts:
-  - auth/firebase       # xo aborts if already installed
-
-provides:
-  - auth                # abstract capability tag`;
-
-const inputTypesRows = [
-  ["text", "Free text input (default)"],
-  ["select", "Single choice from a list"],
-  ["confirm", "Yes / no boolean"],
-  ["multiselect", "Multiple choices from a list"],
-];
-
-const contextVarsRows = [
-  ["{{ inputs.* }}", "Answers collected from workflow inputs"],
-  ["{{ steps.<id>.outputs.* }}", "Outputs from a previous step that has an id"],
-  ["{{ config.* }}", "Values from xo.config.yaml in the project"],
-  ["{{ env.* }}", "Environment variables (process.env)"],
-];
+const parallel = `steps:
+  - id: pm
+    uses: xo/detect-pm
+    parallel: true
+  - id: lang
+    uses: xo/detect-lang
+    parallel: true
+  - run: "{{ steps.pm.outputs.value }} install"   # waits for both`;
 
 export default function WorkflowsPage() {
   return (
     <article className="max-w-3xl space-y-10">
-      <div>
-        <p className="mb-1 text-sm font-medium text-primary">Building Generators</p>
-        <h1 className="mb-3 text-3xl font-bold">Workflow Reference</h1>
-        <p className="text-base leading-relaxed text-muted-foreground">
-          A workflow is a YAML file that composes actions into a sequence with inputs, conditionals,
-          and jobs. Workflows are the core unit of xo — every <code>xo add</code>,{" "}
-          <code>xo create</code>, and <code>xo run</code> command executes a workflow.
-        </p>
-      </div>
+      <DocHeader section="Building Generators" title="Workflow Reference">
+        Every field of <code>workflow.yaml</code>.
+      </DocHeader>
 
-      {/* Full example */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Full example</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          A complete <code>workflow.yaml</code> showing all top-level fields:
-        </p>
-        <CodeBlock code={fullExample} lang="yaml" />
-      </section>
+      <DocSection title="Full example">
+        <CodeBlock code={full} lang="yaml" filename="workflow.yaml" />
+      </DocSection>
 
-      {/* name */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold"><code>name</code></h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Namespaced identifier. Used when calling <code>xo add &lt;name&gt;</code> or{" "}
-          <code>xo create &lt;name&gt;</code> after registering the generator.
-        </p>
-        <CodeBlock code={`name: payment/stripe`} lang="yaml" />
-      </section>
+      <DocSection title="detects">
+        <P>Each rule checks one thing in the target project. All rules must pass.</P>
+        <DocTable
+          head={["Rule", "Passes when"]}
+          rows={[
+            ["file: path", "the file or dir exists"],
+            ["pkg: name", "the package is in package.json (deps, devDeps or peerDeps)"],
+            ["exists: false", "added to either rule: passes when the file or package is absent"],
+            ['equals: "^15.0.0"', "the value equals this (for pkg: the version range; for file: the path)"],
+            ['matches: "regex"', "the value matches the regex"],
+            ['message: "..."', "shown instead of the rule when it fails"],
+          ]}
+        />
+      </DocSection>
 
-      {/* on */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold"><code>on</code></h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Trigger(s) that activate this workflow. A generator can respond to one or multiple triggers.
-        </p>
-        <CodeBlock code={onExample} lang="yaml" />
-      </section>
+      <DocSection title="requires and conflicts">
+        <P>
+          Lists of workflow <code>name</code>s, checked against successful runs recorded in{" "}
+          <code>.xo/state.json</code>.
+        </P>
+      </DocSection>
 
-      {/* inputs */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold"><code>inputs</code></h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Named inputs collected interactively from the user before any jobs run. All answers are
-          available as <code>{"{{ inputs.* }}"}</code> in steps.
-        </p>
-        <CodeBlock code={inputsExample} lang="yaml" />
+      <DocSection title="inputs">
+        <DocTable
+          head={["Field", "Meaning"]}
+          rows={[
+            ["type", "text (default), select, multiselect, confirm"],
+            ["prompt", "question shown (falls back to description, then the key)"],
+            ["default", 'used without prompting; a multiselect default can be a list or "a,b"'],
+            ["choices", "for select/multiselect: [a, b] or [{ value: a, label: A }]"],
+            ["required, pattern, min, max", "text validation"],
+          ]}
+        />
+        <P>
+          Each input is resolved in this order: <code>-i key=value</code>, then <code>default</code>, then an
+          interactive prompt. Values from <code>-i</code> and <code>default</code> are validated too. If an
+          input has no value and there&apos;s no TTY, the run fails and names the missing input.
+        </P>
+      </DocSection>
 
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                {["Type", "Description"].map((h) => (
-                  <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {inputTypesRows.map(([t, d]) => (
-                <tr key={t} className="hover:bg-muted/30">
-                  <td className="px-4 py-2.5 font-mono text-xs text-primary">{t}</td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground">{d}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <DocSection title="steps">
+        <P>
+          Steps run top to bottom. Each step has exactly one of <code>uses</code> or <code>run</code>.
+        </P>
+        <DocTable
+          head={["Field", "Meaning"]}
+          rows={[
+            ["uses", <>xo/&lt;builtin&gt;, ./path/to/action (relative to the generator), or &quot;@github/owner/repo/path&quot; (quote it: YAML reserves @)</>],
+            ["with", "arguments for the action; every string is rendered with Handlebars first"],
+            ["run", "a shell command, run in the project directory (rendered first)"],
+            ["id", "stores the step's outputs as steps.<id>.outputs.*"],
+            ["if", "a JavaScript expression; the step runs only when it's truthy"],
+            ["name", "label shown in the output"],
+            ["parallel", "consecutive parallel: true steps run concurrently"],
+          ]}
+        />
+        <CodeBlock code={parallel} lang="yaml" />
+      </DocSection>
 
-        <p className="text-sm text-muted-foreground">
-          Input validation fields: <code>required</code> (boolean), <code>min</code> (min character
-          length), <code>max</code> (max character length), <code>pattern</code> (regex string).
-        </p>
-      </section>
-
-      {/* jobs */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold"><code>jobs</code></h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          A workflow contains one or more named jobs. Jobs run sequentially. Use <code>needs</code>{" "}
-          to declare an explicit dependency order.
-        </p>
-        <CodeBlock code={jobsExample} lang="yaml" />
-      </section>
-
-      {/* steps */}
-      <section className="space-y-6">
-        <h2 className="text-xl font-semibold"><code>steps</code></h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Each step runs a <code>uses</code> action or an inline <code>run</code> command.
-        </p>
-
-        {[
-          { title: "Using an action", code: stepsActionExample },
-          { title: "Running a shell command", code: stepsRunExample },
-          { title: "Naming a step (for logs)", code: stepsNameExample },
-          { title: "Capturing output with id", code: stepsIdExample },
-          { title: "Conditional step (if)", code: stepsIfExample },
-          { title: "Parallel steps", code: stepsParallelExample },
-        ].map(({ title, code }) => (
-          <div key={title} className="space-y-2">
-            <p className="text-sm font-medium">{title}</p>
-            <CodeBlock code={code} lang="yaml" />
-          </div>
-        ))}
-
-        <Callout variant="info">
-          <code>if</code> expressions support <code>==</code>, <code>!=</code>, <code>{"&&"}</code>,{" "}
-          <code>||</code>. The expression is evaluated after context variable interpolation.
+      <DocSection title="Expressions">
+        <P>
+          There are two kinds, and they don&apos;t mix. <strong>{"{{ }}"} in strings</strong> (<code>with:</code> values,{" "}
+          <code>run:</code>, template files, file names) is Handlebars:
+        </P>
+        <CodeBlock code={stringExpr} lang="yaml" />
+        <P>
+          <strong>if:</strong> is plain JavaScript. Don&apos;t put <code>{"{{ }}"}</code> in it:
+        </P>
+        <CodeBlock code={ifExpr} lang="yaml" />
+        <Callout variant="warning">
+          A broken <code>if:</code>, like a typo or a syntax error, fails the run. It doesn&apos;t silently skip the step.
         </Callout>
-      </section>
+        <P>Both kinds see the same values:</P>
+        <DocTable
+          head={["Name", "What"]}
+          rows={[
+            ["inputs", "answers to the workflow's inputs (inside a composite action: that action's inputs)"],
+            ["steps.<id>.outputs", "outputs of earlier steps that had an id"],
+            ["config", "the project's xo.config.yaml / .json, if there is one (read-only)"],
+            ["env", "environment variables"],
+          ]}
+        />
+        <P>
+          Handlebars helpers: <code>eq</code>, <code>ne</code>, <code>and</code>, <code>or</code>, <code>not</code>,{" "}
+          <code>includes</code>, <code>capitalize</code>, <code>camelCase</code>, <code>pascalCase</code>,{" "}
+          <code>kebabCase</code>, <code>snakeCase</code>. A missing value renders as an empty string.
+        </P>
+      </DocSection>
 
-      {/* step outputs */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Step outputs</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Detection actions produce outputs that later steps can read. Assign an <code>id</code> to a
-          step to capture its outputs as <code>{"steps.<id>.outputs.*"}</code>.
-        </p>
-        <CodeBlock code={stepOutputsExample} lang="yaml" />
-      </section>
-
-      {/* context variables */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Context variables</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Variables available inside any string value using <code>{"{{ double-braces }}"}</code> —
-          in <code>with:</code>, <code>run:</code>, <code>if:</code>, and template files.
-        </p>
-
-        <div className="overflow-x-auto rounded-lg border border-border">
-          <table className="w-full text-sm">
-            <thead className="border-b border-border bg-muted/50">
-              <tr>
-                {["Namespace", "Source"].map((h) => (
-                  <th key={h} className="px-4 py-2.5 text-left text-xs font-semibold">{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {contextVarsRows.map(([ns, src]) => (
-                <tr key={ns} className="hover:bg-muted/30">
-                  <td className="px-4 py-2.5 font-mono text-xs text-primary">{ns}</td>
-                  <td className="px-4 py-2.5 text-xs text-muted-foreground">{src}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <CodeBlock code={contextVarsExample} lang="yaml" />
-      </section>
-
-      {/* detects */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold"><code>detects</code> — pre-flight check</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Runs before inputs are collected. All rules are AND-ed — every one must pass, or xo
-          refuses to run. Use for quick compatibility checks: file existence and package presence.
-        </p>
-        <CodeBlock code={detectsExample} lang="yaml" />
-        <Callout variant="info">
-          For richer detection (package manager, language, reading JSON values), use detection
-          actions in a <code>detect</code> job. See the{" "}
-          <Link href="/docs/signals" className="font-medium text-primary hover:underline">
-            Signals Reference
-          </Link>.
-        </Callout>
-      </section>
-
-      {/* dependencies / conflicts / provides */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Dependencies, conflicts, provides</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Control how generators compose and validate against each other.
-        </p>
-        <CodeBlock code={depsExample} lang="yaml" />
-
-        <div className="space-y-3">
-          {[
-            {
-              field: "dependencies",
-              desc: "Generators that must be applied before this one. xo resolves them in order.",
-            },
-            {
-              field: "conflicts",
-              desc: "Generators that must NOT be applied. xo aborts if any conflict is found in xo.config.yaml.",
-            },
-            {
-              field: "provides",
-              desc: "Abstract capability tags this generator satisfies. Other generators can list a tag in their conflicts to prevent double-installation.",
-            },
-          ].map(({ field, desc }) => (
-            <div key={field} className="flex gap-4 rounded-lg border border-border bg-card p-4">
-              <code className="shrink-0 text-sm font-bold text-primary">{field}</code>
-              <p className="text-sm text-muted-foreground">{desc}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* idempotency */}
-      <section className="space-y-4">
-        <h2 className="text-xl font-semibold">Idempotency</h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          Workflows are safe to re-run. Each built-in action handles idempotency internally — see
-          the{" "}
-          <Link href="/docs/actions" className="font-medium text-primary hover:underline">
-            Actions Reference
-          </Link>{" "}
-          for per-action rules. For <code>run:</code> steps, guard with <code>if</code> conditions
-          to prevent duplicate execution.
-        </p>
-      </section>
+      <DocSection title="Undo and re-running">
+        <ul className="ml-5 list-disc space-y-2 text-sm leading-relaxed text-muted-foreground">
+          <li>
+            Every file a step writes is snapshotted first. <code>xo undo</code> deletes files the last run
+            created and restores the ones it changed. This covers built-ins, composite actions, and node actions
+            that call <code>track()</code>.
+          </li>
+          <li>
+            <code>run:</code> commands and <code>xo/script</code> aren&apos;t tracked. <code>xo/install-pkg</code>{" "}
+            snapshots <code>package.json</code> and the lockfile before installing.
+          </li>
+          <li>If a run fails partway, what it changed so far is recorded, so <code>xo undo</code> cleans it up.</li>
+          <li>
+            Edits are idempotent: <code>xo/append</code> and <code>xo/inject</code> skip content that&apos;s already
+            there, and writes that wouldn&apos;t change a file are skipped. Running a generator twice is safe.
+          </li>
+          <li>Writes outside the project directory are refused.</li>
+        </ul>
+      </DocSection>
     </article>
   );
 }

@@ -1,659 +1,422 @@
 import { Command } from "commander";
 import chalk from "chalk";
-import ora from "ora";
 import { execSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import fs from "fs-extra";
 import prompts from "prompts";
-import {
-  readGlobalConfig,
-  getConfigValue,
-  setConfigValue,
-  CONFIG_META,
-} from "./global-config.js";
+import { parse as parseYaml } from "yaml";
 import {
   runWorkflow,
+  WorkflowError,
   undoLastOperation,
   listOperations,
-  getLastOperation,
-  addToRegistry,
-  removeFromRegistry,
-  listRegistry,
-  linkGenerator,
-  unlinkGenerator,
-  listLinked,
+  addLink,
+  removeLink,
+  listLinks,
+  isGitHubRef,
+  parseGitHubRef,
+  isPathSource,
+  WORKFLOW_FILES,
+  GITHUB_CACHE_DIR,
 } from "@xo/core";
+import { installSkill, skillDir, SKILL_FILES } from "./skill.js";
+import { readGlobalConfig, getConfigValue, setConfigValue, unsetConfigValue, CONFIG_KEYS } from "./global-config.js";
+
+declare const __PKG_VERSION__: string;
+const PACKAGE = "@xo-code/cli";
 
 const program = new Command();
 
-declare const __PKG_VERSION__: string;
-
 program
   .name("xo")
-  .description("Local workflow engine for developers — compose actions into workflows")
+  .description("Run generator workflows from GitHub or local folders against your project")
   .version(__PKG_VERSION__)
-  .showHelpAfterError("(add --help for additional information)")
-  .showSuggestionAfterError(true);
+  .showHelpAfterError("(run xo --help for usage)");
 
-function parseInputFlags(flags: string[]): Record<string, unknown> {
-  const result: Record<string, unknown> = {};
-  for (const flag of flags) {
-    const eq = flag.indexOf("=");
-    if (eq === -1) {
-      result[flag] = true;
-    } else {
-      result[flag.slice(0, eq)] = flag.slice(eq + 1);
-    }
+function fail(err: unknown): never {
+  console.error(chalk.red(`\n✖ ${(err as Error).message}`));
+  if (err instanceof WorkflowError && err.operation) {
+    console.error(chalk.dim(`  ${err.operation.files.length} file(s) were changed before the failure. Run ${chalk.white("xo undo")} to revert them.`));
   }
-  return result;
+  process.exit(1);
 }
 
-// ─── xo create ───────────────────────────────────────────────────────────────
+function collect(val: string, acc: string[]): string[] {
+  return [...acc, val];
+}
+
+function parseInputFlags(flags: string[]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const flag of flags) {
+    const eq = flag.indexOf("=");
+    if (eq < 1) throw new Error(`-i expects key=value, got "${flag}"`);
+    out[flag.slice(0, eq)] = flag.slice(eq + 1);
+  }
+  return out;
+}
+
+// ─── xo <source> ─────────────────────────────────────────────────────────────
 
 program
-  .command("create <template>")
-  .description("Scaffold a new project by running a generator's create workflow")
-  .option("--dry-run", "Preview all actions without writing files or running commands")
-  .option("--local", "Load workflow from a local path instead of the registry")
-  .option("--dir <path>", "Target directory (default: current directory)")
-  .option("-i, --input <key=value>", "Pre-fill a workflow input (repeatable)", collect, [])
-  .action(async (template: string, opts: { dryRun?: boolean; local?: boolean; dir?: string; input: string[] }) => {
-    const cwd = opts.dir ?? process.cwd();
-    const inputs = parseInputFlags(opts.input);
-
+  .command("use <source>", { isDefault: true })
+  .summary("run a workflow (default command: `xo <source>`)")
+  .description(
+    "Run a workflow against the current project.\n\n" +
+      "Sources:\n" +
+      "  @github/owner/repo[/path][@tag|#branch]   from GitHub\n" +
+      "  ./path/to/generator                       from a local folder\n" +
+      "  name                                      a name created with `xo link`",
+  )
+  .option("-i, --input <key=value>", "answer an input up front (repeatable)", collect, [])
+  .option("-d, --dir <path>", "project directory to run in (created if missing)", ".")
+  .option("--dry-run", "show what would change without writing files or running commands")
+  .option("--fresh", "re-download GitHub sources even if cached")
+  .action(async (source: string, opts: { input: string[]; dir: string; dryRun?: boolean; fresh?: boolean }) => {
     try {
-      console.log(chalk.bold(`\nRunning workflow: ${chalk.cyan(template)}\n`));
-      const result = await runWorkflow(template, cwd, {
+      const cwd = path.resolve(opts.dir);
+      console.log(chalk.bold(`\nxo ${chalk.cyan(source)}${opts.dryRun ? chalk.yellow("  (dry run)") : ""}\n`));
+      const result = await runWorkflow(source, cwd, {
         dryRun: opts.dryRun,
-        local: opts.local,
-        trigger: "create",
-        inputs,
+        fresh: opts.fresh,
+        inputs: parseInputFlags(opts.input),
       });
-      if (opts.dryRun) {
-        console.log(chalk.yellow("\nDry run — no files were written."));
-      } else {
-        console.log(chalk.green(`\n✔ ${chalk.bold(result.workflow.name ?? template)} created successfully`));
-        console.log(chalk.dim(`  Operation ID: ${result.operationId}`));
-        console.log(chalk.dim(`  Run ${chalk.white("xo undo")} to revert.`));
+      if (!result.operation) {
+        console.log(chalk.yellow("\nDry run — nothing was written."));
+        return;
       }
+      const n = result.operation.files.length;
+      console.log(chalk.green(`\n✔ ${chalk.bold(result.workflow.name)} done`) + chalk.dim(` — ${n} file(s) changed`));
+      if (n) console.log(chalk.dim(`  Run ${chalk.white("xo undo")} to revert.`));
     } catch (err) {
-      console.error(chalk.red(`\n✖ ${(err as Error).message}`));
-      process.exit(1);
+      fail(err);
     }
   });
 
-// ─── xo add ──────────────────────────────────────────────────────────────────
-
-program
-  .command("add <feature>")
-  .description("Add a feature to an existing project by running its add workflow")
-  .option("--dry-run", "Preview all actions without writing files or running commands")
-  .option("--local", "Load workflow from a local path instead of the registry")
-  .option("-i, --input <key=value>", "Pre-fill a workflow input (repeatable)", collect, [])
-  .action(async (feature: string, opts: { dryRun?: boolean; local?: boolean; input: string[] }) => {
-    const cwd = process.cwd();
-    const inputs = parseInputFlags(opts.input);
-
-    try {
-      console.log(chalk.bold(`\nRunning workflow: ${chalk.cyan(feature)}\n`));
-      const result = await runWorkflow(feature, cwd, {
-        dryRun: opts.dryRun,
-        local: opts.local,
-        trigger: "add",
-        inputs,
-      });
-      if (opts.dryRun) {
-        console.log(chalk.yellow("\nDry run — no files were written."));
-      } else {
-        console.log(chalk.green(`\n✔ ${chalk.bold(result.workflow.name ?? feature)} added successfully`));
-        console.log(chalk.dim(`  Operation ID: ${result.operationId}`));
-        console.log(chalk.dim(`  Run ${chalk.white("xo undo")} to revert.`));
-      }
-    } catch (err) {
-      console.error(chalk.red(`\n✖ ${(err as Error).message}`));
-      process.exit(1);
-    }
-  });
-
-// ─── xo run ──────────────────────────────────────────────────────────────────
-
-program
-  .command("run <task>")
-  .description("Run a named task workflow")
-  .option("--dry-run", "Preview all actions without writing files or running commands")
-  .option("--local", "Load workflow from a local path instead of the registry")
-  .option("-i, --input <key=value>", "Pre-fill a workflow input (repeatable)", collect, [])
-  .action(async (task: string, opts: { dryRun?: boolean; local?: boolean; input: string[] }) => {
-    const cwd = process.cwd();
-    const inputs = parseInputFlags(opts.input);
-
-    try {
-      console.log(chalk.bold(`\nRunning workflow: ${chalk.cyan(task)}\n`));
-      const result = await runWorkflow(task, cwd, {
-        dryRun: opts.dryRun,
-        local: opts.local,
-        trigger: "run",
-        inputs,
-      });
-      if (opts.dryRun) {
-        console.log(chalk.yellow("\nDry run — no files were written."));
-      } else {
-        console.log(chalk.green(`\n✔ ${chalk.bold(result.workflow.name ?? task)} completed`));
-      }
-    } catch (err) {
-      console.error(chalk.red(`\n✖ ${(err as Error).message}`));
-      process.exit(1);
-    }
-  });
-
-// ─── xo undo ─────────────────────────────────────────────────────────────────
+// ─── xo undo / history ───────────────────────────────────────────────────────
 
 program
   .command("undo")
-  .description("Revert the last xo operation")
-  .action(async () => {
-    const cwd = process.cwd();
-    const last = await getLastOperation(cwd);
-    if (!last) { console.log(chalk.yellow("Nothing to undo.")); return; }
-
-    const spinner = ora(`Undoing "${last.generator}" (${last.id.slice(0, 8)})...`).start();
+  .description("Revert the last workflow run in this project")
+  .option("-d, --dir <path>", "project directory", ".")
+  .option("--all", "revert every recorded run, newest first")
+  .action(async (opts: { dir: string; all?: boolean }) => {
     try {
-      const op = await undoLastOperation(cwd);
-      if (op) {
-        spinner.succeed(chalk.green(`Reverted "${op.generator}" — ${op.files.length} file(s) restored`));
-      } else {
-        spinner.warn(chalk.yellow("Nothing to undo."));
+      const cwd = path.resolve(opts.dir);
+      let count = 0;
+      for (;;) {
+        const op = await undoLastOperation(cwd);
+        if (!op) break;
+        count++;
+        console.log(chalk.green(`✔ Reverted ${chalk.bold(op.name)}`) + chalk.dim(` — ${op.files.length} file(s) restored`));
+        for (const f of op.files) console.log(chalk.dim(`  ${f.change === "created" ? "-" : "↺"} ${f.path}`));
+        if (!opts.all) break;
       }
+      if (!count) console.log(chalk.yellow("Nothing to undo."));
     } catch (err) {
-      spinner.fail(chalk.red(`Undo failed: ${(err as Error).message}`));
-      process.exit(1);
+      fail(err);
     }
   });
-
-// ─── xo history ──────────────────────────────────────────────────────────────
 
 program
   .command("history")
-  .description("List all workflows applied in this project")
-  .action(async () => {
-    const cwd = process.cwd();
-    const ops = await listOperations(cwd);
-    if (ops.length === 0) {
-      console.log(chalk.dim("No workflows have been applied in this project."));
-      return;
-    }
-    console.log(chalk.bold("\nApplied workflows:\n"));
+  .description("List workflows run in this project (newest last)")
+  .option("-d, --dir <path>", "project directory", ".")
+  .action(async (opts: { dir: string }) => {
+    const ops = await listOperations(path.resolve(opts.dir));
+    if (!ops.length) return console.log(chalk.dim("No workflows have been run here."));
     for (const op of ops) {
-      const date = new Date(op.timestamp).toLocaleString();
+      const status = op.status === "ok" ? chalk.green("ok    ") : chalk.red("failed");
       console.log(
-        `  ${chalk.cyan(op.id.slice(0, 8))}  ${chalk.dim(`[${op.type}]`)} ${chalk.white(op.generator.padEnd(36))}  ${chalk.dim(date)}`,
+        `  ${chalk.dim(new Date(op.timestamp).toLocaleString())}  ${status}  ${chalk.cyan(op.name.padEnd(24))} ` +
+          chalk.dim(`${op.files.length} file(s)  ${op.source}`),
       );
     }
-    console.log();
   });
 
-// ─── xo link ─────────────────────────────────────────────────────────────────
+// ─── xo link / unlink / links ────────────────────────────────────────────────
+
+async function workflowName(dir: string): Promise<string | undefined> {
+  for (const f of WORKFLOW_FILES) {
+    const file = path.join(dir, f);
+    if (await fs.pathExists(file)) return (parseYaml(await fs.readFile(file, "utf8")) as { name?: string })?.name;
+  }
+  return undefined;
+}
 
 program
-  .command("link [name]")
-  .description(
-    "Link a local generator repo so it can be used by name without publishing.\n" +
-    "Run inside the generator directory. Name is read from workflow.yaml if omitted.",
-  )
-  .action(async (name?: string) => {
-    const cwd = process.cwd();
+  .command("link [source]")
+  .description("Give a source a short name, e.g. `xo link . --as ui` then `xo ui`")
+  .option("--as <name>", "name to use (default: the workflow's name, or the last path segment)")
+  .action(async (source = ".", opts: { as?: string }) => {
     try {
-      const resolved = await linkGenerator(cwd, name);
-      console.log(chalk.green(`✔ Linked ${chalk.bold(resolved)} → ${cwd}`));
-      console.log(chalk.dim(`  Now run ${chalk.white(`xo add ${resolved}`)} from any project.`));
-    } catch (err) {
-      console.error(chalk.red(`✖ ${(err as Error).message}`));
-      process.exit(1);
-    }
-  });
-
-program
-  .command("unlink [name]")
-  .description("Remove a linked local generator.")
-  .action(async (name?: string) => {
-    const cwd = process.cwd();
-    try {
-      const removed = await unlinkGenerator(cwd, name);
-      if (removed) {
-        console.log(chalk.green(`✔ Unlinked ${chalk.bold(removed)}`));
+      let target = source;
+      let name = opts.as;
+      if (isGitHubRef(source)) {
+        const ref = parseGitHubRef(source);
+        if (!ref) throw new Error(`Invalid GitHub source "${source}"`);
+        name ??= (ref.subpath ?? ref.repo).split("/").pop();
+      } else if (isPathSource(source) || (await fs.pathExists(source))) {
+        // Any existing directory works here (`xo link examples/foo`), not just ./-prefixed paths
+        target = path.resolve(source);
+        if (!(await fs.pathExists(target))) throw new Error(`No such directory: ${target}`);
+        name ??= (await workflowName(target)) ?? path.basename(target);
       } else {
-        console.log(chalk.yellow(`No linked generator found for this directory.`));
+        throw new Error(`"${source}" is not an existing directory or an @github ref`);
       }
+      await addLink(name!, target);
+      console.log(chalk.green(`✔ ${chalk.bold(name)} → ${target}`));
+      console.log(chalk.dim(`  Run it with ${chalk.white(`xo ${name}`)}`));
     } catch (err) {
-      console.error(chalk.red(`✖ ${(err as Error).message}`));
-      process.exit(1);
+      fail(err);
     }
+  });
+
+program
+  .command("unlink <name>")
+  .description("Remove a name created with `xo link`")
+  .action(async (name: string) => {
+    if (await removeLink(name)) console.log(chalk.green(`✔ Removed ${chalk.bold(name)}`));
+    else console.log(chalk.yellow(`No link named "${name}".`));
   });
 
 program
   .command("links")
-  .description("List all locally linked generators.")
+  .description("List names created with `xo link`")
   .action(async () => {
-    const entries = await listLinked();
-    if (entries.length === 0) {
-      console.log(chalk.dim("No generators linked. Run xo link inside a generator directory."));
-      return;
-    }
-    console.log(chalk.bold("\nLinked generators:\n"));
-    for (const entry of entries) {
-      const date = new Date(entry.linkedAt).toLocaleDateString();
-      console.log(
-        `  ${chalk.cyan(entry.name.padEnd(30))}  ${chalk.dim(entry.dir)}  ${chalk.dim(date)}`,
-      );
-    }
-    console.log();
-  });
-
-// ─── xo registry ─────────────────────────────────────────────────────────────
-
-const registry = program.command("registry").description("Manage the xo generator registry");
-
-registry
-  .command("add <name>")
-  .description("Register a generator from a GitHub URL")
-  .requiredOption("--url <url>", "GitHub URL of the generator repository")
-  .option("--path <subpath>", "Subpath within the repo (for multi-workflow repos)")
-  .action(async (name: string, opts: { url: string; path?: string }) => {
-    const spinner = ora(`Registering ${chalk.cyan(name)}...`).start();
-    try {
-      await addToRegistry(name, opts.url, opts.path);
-      const pathSuffix = opts.path ? chalk.dim(` (path: ${opts.path})`) : "";
-      spinner.succeed(chalk.green(`Registered "${name}" → ${opts.url}${pathSuffix}`));
-    } catch (err) {
-      spinner.fail(chalk.red(`Failed: ${(err as Error).message}`));
-      process.exit(1);
-    }
-  });
-
-registry
-  .command("remove <name>")
-  .description("Remove a generator from the registry")
-  .action(async (name: string) => {
-    const removed = await removeFromRegistry(name);
-    if (removed) {
-      console.log(chalk.green(`Removed "${name}" from registry.`));
-    } else {
-      console.log(chalk.yellow(`"${name}" was not in the registry.`));
-    }
-  });
-
-registry
-  .command("list")
-  .description("List all registered generators")
-  .action(async () => {
-    const entries = await listRegistry();
-    if (entries.length === 0) {
-      console.log(chalk.dim("No generators registered. Use: xo registry add <name> --url <url>"));
-      return;
-    }
-    console.log(chalk.bold("\nRegistered generators:\n"));
-    for (const entry of entries) {
-      const date = new Date(entry.addedAt).toLocaleDateString();
-      const pathSuffix = entry.path ? chalk.dim(` [${entry.path}]`) : "";
-      console.log(
-        `  ${chalk.cyan(entry.name.padEnd(30))}${pathSuffix}  ${chalk.dim(entry.url)}  ${chalk.dim(date)}`,
-      );
-    }
-    console.log();
+    const links = await listLinks();
+    if (!links.length) return console.log(chalk.dim("No links. Create one with: xo link <source> --as <name>"));
+    for (const l of links) console.log(`  ${chalk.cyan(l.name.padEnd(24))} ${chalk.dim(l.source)}`);
   });
 
 // ─── xo init ─────────────────────────────────────────────────────────────────
 
 program
   .command("init [dir]")
-  .description("Scaffold a new generator repo (workflow.yaml, templates/, actions/)")
-  .action(async (dir?: string) => {
-    const targetDir = path.resolve(dir ?? process.cwd());
+  .description("Scaffold a new generator (workflow.yaml + templates/)")
+  .option("--name <name>", "generator name (default: folder name)")
+  .option("--description <text>", "one-line description")
+  .action(async (dir = ".", opts: { name?: string; description?: string }) => {
+    try {
+      const target = path.resolve(dir);
+      if (await fs.pathExists(path.join(target, "workflow.yaml"))) throw new Error(`${target} already has a workflow.yaml`);
 
-    console.log(chalk.bold("\nInitializing new xo generator\n"));
-
-    const answers = await prompts([
-      {
-        type: "text",
-        name: "name",
-        message: "Generator name (e.g. ui/button or payment/stripe)?",
-        validate: (v: string) => v.trim().length > 0 ? true : "Name is required",
-      },
-      {
-        type: "text",
-        name: "description",
-        message: "Short description?",
-      },
-      {
-        type: "multiselect",
-        name: "triggers",
-        message: "Which triggers does this generator handle?",
-        choices: [
-          { title: "add", value: "add", selected: true },
-          { title: "create", value: "create" },
-          { title: "run", value: "run" },
-        ],
-        min: 1,
-      },
-    ], { onCancel: () => process.exit(0) });
-
-    const { name, description, triggers } = answers as {
-      name: string;
-      description: string;
-      triggers: string[];
-    };
-
-    const triggersYaml = `[${triggers.join(", ")}]`;
-    const hasMultipleTriggers = triggers.length > 1;
-
-    await fs.ensureDir(targetDir);
-    await fs.ensureDir(path.join(targetDir, "templates"));
-    await fs.ensureDir(path.join(targetDir, "actions"));
-
-    if (hasMultipleTriggers) {
-      await fs.ensureDir(path.join(targetDir, "workflows"));
-      for (const trigger of triggers) {
-        await fs.writeFile(
-          path.join(targetDir, "workflows", `${trigger}.yaml`),
-          buildWorkflowYaml(name, `[${trigger}]`, description),
-          "utf8",
-        );
+      let { name, description } = opts;
+      // Prompt only for what wasn't passed, and only when someone can answer.
+      if (process.stdin.isTTY && (!name || description === undefined)) {
+        const answers = (await prompts(
+          [
+            ...(name ? [] : [{ type: "text" as const, name: "name", message: "Generator name", initial: path.basename(target) }]),
+            ...(description !== undefined ? [] : [{ type: "text" as const, name: "description", message: "Description" }]),
+          ],
+          { onCancel: () => process.exit(0) },
+        )) as { name?: string; description?: string };
+        name ??= answers.name;
+        description ??= answers.description;
       }
-    } else {
-      await fs.writeFile(
-        path.join(targetDir, "workflow.yaml"),
-        buildWorkflowYaml(name, triggersYaml, description),
-        "utf8",
+      name = name?.trim() || path.basename(target);
+      description = description?.trim() || "";
+
+      await fs.outputFile(path.join(target, "workflow.yaml"), initWorkflow(name, description));
+      await fs.outputFile(path.join(target, "templates", "hello.md"), "# Hello, {{ inputs.name }}!\n");
+      await fs.outputFile(
+        path.join(target, "README.md"),
+        `# ${name}\n\n${description || "An xo generator."}\n\n\`\`\`bash\nxo @github/<owner>/<repo>\n\`\`\`\n\nLocal testing:\n\n\`\`\`bash\nxo link . --as ${name}\nxo ${name} --dry-run\n\`\`\`\n`,
       );
-    }
 
-    await fs.writeFile(
-      path.join(targetDir, "README.md"),
-      buildReadme(name, description, triggers),
-      "utf8",
-    );
-
-    console.log(chalk.green(`\n✔ Generator scaffolded at ${chalk.bold(targetDir)}\n`));
-    console.log(chalk.dim("  Files created:"));
-    if (hasMultipleTriggers) {
-      for (const t of triggers) console.log(chalk.dim(`    workflows/${t}.yaml`));
-    } else {
-      console.log(chalk.dim("    workflow.yaml"));
+      console.log(chalk.green(`\n✔ Created generator ${chalk.bold(name)} in ${target}\n`));
+      console.log(chalk.dim(`  Try it:  cd somewhere-else && xo ${target} --dry-run`));
+    } catch (err) {
+      fail(err);
     }
-    console.log(chalk.dim("    templates/"));
-    console.log(chalk.dim("    actions/"));
-    console.log(chalk.dim("    README.md"));
-    console.log();
-    console.log(chalk.dim(`  Next steps:`));
-    console.log(chalk.dim(`    1. Add your templates to ${chalk.white("templates/")}`));
-    console.log(chalk.dim(`    2. Fill in the jobs in ${chalk.white(hasMultipleTriggers ? "workflows/*.yaml" : "workflow.yaml")}`));
-    console.log(chalk.dim(`    3. Run ${chalk.white("xo link")} to test locally`));
-    console.log();
+  });
+
+function initWorkflow(name: string, description: string): string {
+  return `name: ${name}
+description: ${description || name}
+
+inputs:
+  name:
+    prompt: Your name?
+    default: world
+
+steps:
+  - uses: xo/template
+    with:
+      from: templates/hello.md
+      to: HELLO.md
+
+  # More examples:
+  # - id: pm
+  #   uses: xo/detect-pm
+  # - if: steps.pm.outputs.value === 'pnpm'
+  #   run: pnpm install
+`;
+}
+
+// ─── xo skill ────────────────────────────────────────────────────────────────
+
+const skillCmd = program.command("skill").description("Agent skill that teaches AI coding agents how to use and write xo generators");
+
+skillCmd
+  .command("install")
+  .description("Install the skill for Claude Code (~/.claude/skills/xo, or ./.claude/skills/xo with --project)")
+  .option("--project", "install into this project instead of your user directory")
+  .option("--dir <path>", "install into a custom directory")
+  .action(async (opts: { project?: boolean; dir?: string }) => {
+    try {
+      const dir = opts.dir ? path.resolve(opts.dir) : skillDir(Boolean(opts.project));
+      const files = await installSkill(dir);
+      console.log(chalk.green(`✔ Installed xo skill (${__PKG_VERSION__}) → ${dir}`));
+      console.log(chalk.dim(`  ${files.join(", ")}`));
+    } catch (err) {
+      fail(err);
+    }
+  });
+
+skillCmd
+  .command("print [file]")
+  .description(`Print the skill to stdout (${Object.keys(SKILL_FILES).join(", ")}; default SKILL.md)`)
+  .action((file = "SKILL.md") => {
+    const content = SKILL_FILES[file];
+    if (!content) fail(new Error(`Unknown file "${file}". One of: ${Object.keys(SKILL_FILES).join(", ")}`));
+    process.stdout.write(content);
   });
 
 // ─── xo cache ────────────────────────────────────────────────────────────────
 
-const cache = program.command("cache").description("Manage the local xo cache");
-
-cache
-  .command("clear [owner]")
-  .description("Clear cached GitHub workflows. Optionally scope to a specific owner (e.g. betaversionio).")
-  .action(async (owner?: string) => {
-    const cacheDir = owner
-      ? path.join(os.homedir(), ".xo", "cache", "github", owner)
-      : path.join(os.homedir(), ".xo", "cache", "github");
-
-    if (!(await fs.pathExists(cacheDir))) {
-      console.log(chalk.dim("Cache is already empty."));
-      return;
-    }
-
-    await fs.remove(cacheDir);
-    const label = owner ? chalk.cyan(`@github/${owner}`) : "all GitHub workflows";
-    console.log(chalk.green(`✔ Cleared cache for ${label}`));
-  });
+const cache = program.command("cache").description("Manage downloaded GitHub sources (~/.xo/cache)");
 
 cache
   .command("list")
-  .description("Show what is currently cached.")
+  .description("List cached repos")
   .action(async () => {
-    const cacheDir = path.join(os.homedir(), ".xo", "cache", "github");
-    if (!(await fs.pathExists(cacheDir))) {
-      console.log(chalk.dim("Cache is empty."));
-      return;
-    }
-
-    const owners = await fs.readdir(cacheDir);
-    if (owners.length === 0) {
-      console.log(chalk.dim("Cache is empty."));
-      return;
-    }
-
-    console.log(chalk.bold("\nCached GitHub workflows:\n"));
-    for (const owner of owners) {
-      const ownerDir = path.join(cacheDir, owner);
-      const repos = await fs.readdir(ownerDir).catch(() => [] as string[]);
-      for (const repo of repos) {
-        const repoDir = path.join(ownerDir, repo);
-        const refs = await fs.readdir(repoDir).catch(() => [] as string[]);
-        for (const ref of refs) {
-          const rawbasePath = path.join(repoDir, ref, ".rawbase");
-          const base = (await fs.pathExists(rawbasePath))
-            ? (await fs.readFile(rawbasePath, "utf8")).trim()
-            : `github.com/${owner}/${repo}@${ref}`;
-          console.log(`  ${chalk.cyan(`@github/${owner}/${repo}`)}  ${chalk.dim(base)}`);
+    const rows: string[] = [];
+    for (const owner of await fs.readdir(GITHUB_CACHE_DIR).catch(() => [] as string[])) {
+      for (const repo of await fs.readdir(path.join(GITHUB_CACHE_DIR, owner)).catch(() => [] as string[])) {
+        for (const ref of await fs.readdir(path.join(GITHUB_CACHE_DIR, owner, repo)).catch(() => [] as string[])) {
+          rows.push(`  ${chalk.cyan(`@github/${owner}/${repo}`)} ${chalk.dim(ref)}`);
         }
       }
     }
-    console.log();
+    console.log(rows.length ? rows.join("\n") : chalk.dim("Cache is empty."));
   });
 
-// ─── xo self-update ──────────────────────────────────────────────────────────
-
-program
-  .command("self-update")
-  .description("Check for a newer version of xo and update if available")
-  .action(async () => {
-    const PACKAGE = "@xo-code/cli";
-    const current = program.version() ?? "0.0.0";
-    const spinner = ora("Checking for updates...").start();
-
-    try {
-      const res = await fetch(`https://registry.npmjs.org/${PACKAGE}/latest`);
-      if (!res.ok) throw new Error(`Registry returned ${res.status}`);
-      const { version: latest } = await res.json() as { version: string };
-
-      if (latest === current) {
-        spinner.succeed(chalk.green(`Already on the latest version (${current})`));
-        return;
-      }
-
-      if (!isNewer(latest, current)) {
-        spinner.succeed(chalk.green(`Already on the latest version (${current})`));
-        return;
-      }
-
-      spinner.text = `Updating ${current} → ${chalk.green(latest)}...`;
-      execSync(`npm install -g ${PACKAGE}@${latest}`, { stdio: "inherit" });
-      spinner.succeed(chalk.green(`Updated to ${latest} — run xo --version to confirm`));
-    } catch (err) {
-      spinner.fail(chalk.red(`Update failed: ${(err as Error).message}`));
-      process.exit(1);
-    }
+cache
+  .command("clear [owner]")
+  .description("Delete cached repos (all, or one owner's)")
+  .action(async (owner?: string) => {
+    await fs.remove(owner ? path.join(GITHUB_CACHE_DIR, owner) : GITHUB_CACHE_DIR);
+    console.log(chalk.green(`✔ Cleared ${owner ? `@github/${owner}` : "cache"}`));
   });
 
 // ─── xo config ───────────────────────────────────────────────────────────────
 
-const config = program.command("config").description("Get and set global xo configuration");
+const config = program.command("config").description("Global settings (~/.xo/config.json)");
+
+config
+  .command("list")
+  .description("Show all settings")
+  .action(async () => {
+    const current = await readGlobalConfig();
+    for (const [key, meta] of Object.entries(CONFIG_KEYS)) {
+      let value = current[key as keyof typeof current];
+      if (key === "githubToken" && typeof value === "string") value = `${value.slice(0, 4)}…`;
+      console.log(`  ${chalk.cyan(key.padEnd(12))} ${value === undefined ? chalk.dim("(not set)") : String(value)}`);
+      console.log(`  ${" ".repeat(12)} ${chalk.dim(meta.description)}`);
+    }
+  });
 
 config
   .command("get <key>")
-  .description("Get a config value")
   .action(async (key: string) => {
     try {
       const value = await getConfigValue(key);
-      if (value === undefined) {
-        console.log(chalk.dim(`${key} is not set`));
-      } else {
-        console.log(`${chalk.dim(key + ":")} ${chalk.white(String(value))}`);
-      }
+      console.log(value === undefined ? chalk.dim("(not set)") : String(value));
     } catch (err) {
-      console.error(chalk.red(`✖ ${(err as Error).message}`));
-      process.exit(1);
+      fail(err);
     }
   });
 
 config
   .command("set <key> <value>")
-  .description("Set a config value")
   .action(async (key: string, value: string) => {
     try {
       await setConfigValue(key, value);
-      console.log(chalk.green(`✔ ${key} = ${value}`));
+      console.log(chalk.green(`✔ ${key} set`));
     } catch (err) {
-      console.error(chalk.red(`✖ ${(err as Error).message}`));
-      process.exit(1);
+      fail(err);
     }
   });
 
 config
-  .command("list")
-  .description("List all config keys, their current values, and defaults")
-  .action(async () => {
-    const current = await readGlobalConfig();
-    console.log(chalk.bold("\nxo global config\n"));
-    for (const [key, meta] of Object.entries(CONFIG_META)) {
-      const value = (current as unknown as Record<string, unknown>)[key];
-      const valueStr = value === undefined ? chalk.dim("(not set)") : chalk.white(String(value));
-      const defaultStr = meta.default ? chalk.dim(` default: ${meta.default}`) : "";
-      console.log(`  ${chalk.cyan(key.padEnd(16))} ${valueStr}${defaultStr}`);
-      console.log(`  ${" ".repeat(16)} ${chalk.dim(meta.description)}`);
-      console.log();
+  .command("unset <key>")
+  .action(async (key: string) => {
+    try {
+      await unsetConfigValue(key);
+      console.log(chalk.green(`✔ ${key} unset`));
+    } catch (err) {
+      fail(err);
     }
   });
 
-// ─── helpers ──────────────────────────────────────────────────────────────────
-
-function collect(val: string, acc: string[]): string[] {
-  acc.push(val);
-  return acc;
-}
+// ─── updates ─────────────────────────────────────────────────────────────────
 
 function isNewer(latest: string, current: string): boolean {
-  const parse = (v: string) => v.split(".").map(Number);
-  const [lMaj, lMin, lPat] = parse(latest);
-  const [cMaj, cMin, cPat] = parse(current);
-  if (lMaj !== cMaj) return (lMaj ?? 0) > (cMaj ?? 0);
-  if (lMin !== cMin) return (lMin ?? 0) > (cMin ?? 0);
-  return (lPat ?? 0) > (cPat ?? 0);
+  const a = latest.split(".").map(Number);
+  const b = current.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0);
+  return false;
 }
 
-// ─── xo init helpers ─────────────────────────────────────────────────────────
-
-function buildWorkflowYaml(name: string, triggers: string, description: string): string {
-  return `name: ${name}
-on: ${triggers}
-description: ${description || name}
-
-inputs: {}
-  # componentName:
-  #   prompt: "Component name?"
-  #   default: MyComponent
-
-jobs:
-  detect:
-    steps:
-      - uses: xo/detect-pm
-        id: pm
-      # - uses: xo/pkg-installed
-      #   id: hasDep
-      #   with:
-      #     pkg: react
-
-  main:
-    needs: [detect]
-    steps: []
-      # - uses: xo/template
-      #   with:
-      #     from: templates/example.ts
-      #     to: "src/{{inputs.componentName}}.ts"
-`;
+async function latestVersion(timeoutMs?: number): Promise<string> {
+  const res = await fetch(`https://registry.npmjs.org/${PACKAGE}/latest`, {
+    signal: timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined,
+  });
+  if (!res.ok) throw new Error(`npm registry returned ${res.status}`);
+  return ((await res.json()) as { version: string }).version;
 }
 
-function buildReadme(name: string, description: string, triggers: string[]): string {
-  const installLines = triggers
-    .map((t) => `xo ${t} ${name}`)
-    .join("\n");
-  return `# ${name}
-
-${description || "An xo generator."}
-
-## Usage
-
-\`\`\`bash
-${installLines}
-\`\`\`
-
-## Development
-
-\`\`\`bash
-xo link          # link locally for testing
-xo ${triggers[0]} ${name}  # run from any project
-xo unlink        # remove when done
-\`\`\`
-`;
-}
-
-// ─── auto-update notification ─────────────────────────────────────────────────
+program
+  .command("self-update")
+  .description("Update xo to the latest version")
+  .action(async () => {
+    try {
+      const latest = await latestVersion();
+      if (!isNewer(latest, __PKG_VERSION__)) return console.log(chalk.green(`✔ Already on the latest (${__PKG_VERSION__})`));
+      console.log(`Updating ${__PKG_VERSION__} → ${chalk.green(latest)}`);
+      execSync(`npm install -g ${PACKAGE}@${latest}`, { stdio: "inherit" });
+    } catch (err) {
+      fail(err);
+    }
+  });
 
 const UPDATE_CACHE = path.join(os.homedir(), ".xo", "update-check.json");
-const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000; // once per day
+const DAY = 24 * 60 * 60 * 1000;
 
 program.hook("postAction", async () => {
   try {
-    const globalConfig = await readGlobalConfig();
-    if (!globalConfig.autoUpdate) return;
-
-    let cache: { lastCheck: number; latest: string } = { lastCheck: 0, latest: __PKG_VERSION__ };
-    if (await fs.pathExists(UPDATE_CACHE)) {
-      cache = await fs.readJson(UPDATE_CACHE).catch(() => cache);
+    if (!(await readGlobalConfig()).autoUpdate) return;
+    let state = (await fs.readJson(UPDATE_CACHE).catch(() => null)) as { lastCheck: number; latest: string } | null;
+    if (!state || Date.now() - state.lastCheck > DAY) {
+      state = { lastCheck: Date.now(), latest: await latestVersion(3000) };
+      await fs.outputJson(UPDATE_CACHE, state);
     }
-
-    const now = Date.now();
-    let latest = cache.latest;
-
-    if (now - cache.lastCheck >= CHECK_INTERVAL_MS) {
-      const registryBase = globalConfig.registryUrl.replace(/\/$/, "");
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
-      try {
-        const res = await fetch(`${registryBase}/@xo-code/cli/latest`, {
-          signal: controller.signal,
-        });
-        if (res.ok) {
-          ({ version: latest } = await res.json() as { version: string });
-          await fs.ensureDir(path.dirname(UPDATE_CACHE));
-          await fs.writeJson(UPDATE_CACHE, { lastCheck: now, latest });
-        }
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    if (isNewer(latest, __PKG_VERSION__)) {
-      console.log(
-        chalk.dim(`\n  Update available `) +
-        chalk.yellow(__PKG_VERSION__) +
-        chalk.dim(" → ") +
-        chalk.green(latest) +
-        chalk.dim("  run ") +
-        chalk.white("xo self-update"),
-      );
+    if (isNewer(state.latest, __PKG_VERSION__)) {
+      console.log(chalk.dim(`\n  Update available ${__PKG_VERSION__} → `) + chalk.green(state.latest) + chalk.dim(`  run xo self-update`));
     }
   } catch {
-    // silently ignore — update check is best-effort
+    // best effort
   }
 });
 
-program.parse();
+// ─── main ────────────────────────────────────────────────────────────────────
+
+async function main(): Promise<void> {
+  const { githubToken } = await readGlobalConfig();
+  if (githubToken && !process.env["XO_GITHUB_TOKEN"]) process.env["XO_GITHUB_TOKEN"] = githubToken;
+  if (process.argv.length <= 2) program.help(); // bare `xo` → help, not "missing source"
+  await program.parseAsync();
+}
+
+void main();

@@ -1,0 +1,18 @@
+name: compose-include
+description: Include a compose file in the root docker-compose.yml (created if missing). Each app keeps its own compose.yaml.
+inputs:
+  file:
+    description: Path of the compose file to include, relative to the project root
+    required: true
+steps:
+  - id: compose
+    uses: xo/file-exists
+    with: { path: docker-compose.yml }
+  - if: "!steps.compose.outputs.exists"
+    uses: xo/copy
+    with: { from: docker-compose.yml, to: docker-compose.yml }
+  - uses: xo/inject
+    with:
+      file: docker-compose.yml
+      before: "  # xo:include-end"
+      content: "  - {{ inputs.file }}"

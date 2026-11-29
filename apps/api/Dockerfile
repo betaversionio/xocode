@@ -1,7 +1,7 @@
 # Build stage
 FROM node:20-alpine AS builder
 
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable  # uses the pnpm version from package.json "packageManager"
 
 WORKDIR /app
 
@@ -26,7 +26,7 @@ RUN pnpm --filter @xo/api build
 # Production stage
 FROM node:20-alpine AS runner
 
-RUN corepack enable && corepack prepare pnpm@10 --activate
+RUN corepack enable  # uses the pnpm version from package.json "packageManager"
 
 WORKDIR /app
 

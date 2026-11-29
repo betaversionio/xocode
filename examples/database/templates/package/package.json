@@ -1,0 +1,33 @@
+{
+  "name": "@{{ config.scope }}/database",
+  "version": "0.0.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "scripts": {
+    "build": "prisma generate && tsc",
+    "type-check": "prisma generate && tsc --noEmit",
+    "lint": "eslint .",
+    "clean": "rm -rf dist .turbo",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:migrate:prod": "prisma migrate deploy",
+    "db:push": "prisma db push",
+    "db:studio": "prisma studio",
+    "db:reset": "prisma migrate reset"
+  },
+  "dependencies": {
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "@{{ config.scope }}/eslint-config": "workspace:*",
+    "@{{ config.scope }}/typescript-config": "workspace:*",
+    "@types/pg": "^8.23.1",
+    "dotenv": "^16.6.1",
+    "eslint": "^10.16.0",
+    "prisma": "^7.10.1",
+    "typescript": "^5.9.3"
+  }
+}

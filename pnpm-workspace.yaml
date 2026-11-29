@@ -2,3 +2,23 @@ packages:
   - "apps/*"
   - "packages/*"
   - "packages/config/*"
+
+# Run scripts without pnpm's automatic install check first (faster; run `pnpm install` yourself)
+verifyDepsBeforeRun: false
+
+# Dependencies allowed to run install scripts
+allowBuilds:
+  "@swc/core": true
+  "@nestjs/core": true
+  "@prisma/client": true
+  "@prisma/engines": true
+  "prisma": true
+  "argon2": true
+  "esbuild": true
+  "@scarf/scarf": false # install-time telemetry
+  "sharp": false # uses prebuilt binaries; script not needed
+
+# Temporary: sql-escaper 1.10.0 (via mysql2) is newer than pnpm's minimumReleaseAge allows.
+# Remove after 2026-12-02, then run pnpm install.
+overrides:
+  sql-escaper: 1.9.1

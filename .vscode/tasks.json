@@ -1,5 +1,12 @@
 {
   "version": "2.0.0",
+  // Run tasks in an interactive zsh so ~/.zshrc loads (nvm, PATH). VS Code's default
+  // `zsh -l -c` skips it and falls back to the system Node in /usr/local.
+  "osx": {
+    "options": {
+      "shell": { "executable": "/bin/zsh", "args": ["-i", "-c"] }
+    }
+  },
   "tasks": [
     {
       "label": "🚀 Dev — All (Turbo)",
@@ -53,6 +60,60 @@
       "group": "build",
       "presentation": { "reveal": "always", "panel": "new" },
       "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "👀 Dev — xo (watch core + CLI)",
+      "detail": "Rebuilds core and the CLI on save; a linked global `xo` picks up changes immediately",
+      "type": "shell",
+      "command": "pnpm dev:xo",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "new" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "🔗 xo — Build & Link CLI",
+      "detail": "Build core + CLI and link the global `xo` command to this repo",
+      "type": "shell",
+      "command": "pnpm link:cli",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "🔗 xo — Link Examples",
+      "detail": "Short names: xo monorepo | package | next-app | nest-app | database",
+      "type": "shell",
+      "command": "pnpm link:examples",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "⭐ xo — Setup (Build, Link CLI + Examples)",
+      "detail": "One click: global `xo` from this repo plus example names",
+      "dependsOrder": "sequence",
+      "dependsOn": ["🔗 xo — Build & Link CLI", "🔗 xo — Link Examples"],
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "🧪 xo — Test Examples (end-to-end)",
+      "detail": "Scaffold a temp monorepo, add every example, install, build, type-check, lint, format, re-run",
+      "type": "shell",
+      "command": "pnpm test:examples",
+      "group": "test",
+      "presentation": { "reveal": "always", "panel": "new" },
+      "problemMatcher": []
+    },
+    {
+      "label": "✂️ xo — Unlink CLI",
+      "detail": "Remove the global `xo` link",
+      "type": "shell",
+      "command": "pnpm unlink:cli",
+      "group": "build",
+      "presentation": { "reveal": "always", "panel": "shared", "clear": true },
       "problemMatcher": []
     },
     {
