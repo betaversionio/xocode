@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-/** The xo mark (black artwork, inverted in dark mode — same as the web app). */
+/** The xo mark (full-colour artwork, same in light and dark mode). */
 export function Logo({ size = 28, className }: { size?: number; className?: string }) {
   return (
     <img
@@ -8,7 +8,7 @@ export function Logo({ size = 28, className }: { size?: number; className?: stri
       alt="xo"
       width={size}
       height={size}
-      className={cn("select-none dark:invert", className)}
+      className={cn("select-none", className)}
     />
   );
 }

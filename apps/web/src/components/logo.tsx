@@ -6,10 +6,7 @@ interface LogoProps {
   size?: number;
 }
 
-/**
- * SVG logo that adapts to light/dark theme via CSS filter.
- * Black in light mode → white in dark mode, matching `currentColor` pattern.
- */
+/** The xo mark (full-colour artwork, same in light and dark mode). */
 export function Logo({ className, size = 32 }: LogoProps) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
@@ -18,11 +15,7 @@ export function Logo({ className, size = 32 }: LogoProps) {
       alt="xo"
       width={size}
       height={size}
-      className={cn(
-        "select-none",
-        "dark:invert",
-        className,
-      )}
+      className={cn("select-none", className)}
       aria-hidden="true"
     />
   );
