@@ -2,10 +2,12 @@ import { useState, type ReactNode } from "react";
 import { Check, Copy, Info, Lightbulb, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 
-/** Terminal-style code block with a copy button. */
-export function Code({ children, title, lang = "bash" }: { children: string; title?: string; lang?: string }) {
+/**
+ * Code block with a copy button. `children` are the build-time highlighted lines (see
+ * highlight.server.ts); `code` is the raw source, which is what gets copied.
+ */
+export function Code({ code, children, title, lang = "text" }: { code: string; children: ReactNode; title?: string; lang?: string }) {
   const [copied, setCopied] = useState(false);
-  const code = children.replace(/^\n/, "").replace(/\n\s*$/, "");
   const copy = async () => {
     await navigator.clipboard.writeText(code);
     setCopied(true);
@@ -28,28 +30,8 @@ export function Code({ children, title, lang = "bash" }: { children: string; tit
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre className="overflow-x-auto px-4 py-3 font-mono text-[13px] leading-6 text-foreground/90">
-        <code>
-          {lang === "bash"
-            ? code.split("\n").map((line, i) => {
-                const [cmd, ...rest] = line.split(/(?=\s+#\s)/);
-                const isComment = line.trim().startsWith("#");
-                return (
-                  <div key={i}>
-                    {isComment ? (
-                      <span className="text-muted-foreground">{line}</span>
-                    ) : (
-                      <>
-                        {line.trim() && <span className="mr-2 select-none text-primary">$</span>}
-                        {cmd}
-                        {rest.length > 0 && <span className="text-muted-foreground">{rest.join("")}</span>}
-                      </>
-                    )}
-                  </div>
-                );
-              })
-            : code}
-        </code>
+      <pre className="shiki-code overflow-x-auto px-4 py-3 font-mono text-[13px] leading-6 text-foreground/90">
+        <code>{children}</code>
       </pre>
     </div>
   );

@@ -103,6 +103,21 @@ html {
 .prose-docs a:not(.no-prose) {
   @apply font-medium text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary;
 }
+/* Code blocks: Shiki tokens carry both themes as CSS variables (highlight.server.ts). */
+.shiki-code .line {
+  display: block;
+  min-height: 1lh;
+}
+.shiki-code .line span {
+  color: var(--shiki-light);
+}
+.dark .shiki-code .line span {
+  color: var(--shiki-dark);
+}
+.shiki-code .line.prompt::before {
+  content: '$';
+  @apply mr-2 text-primary select-none;
+}
 .prose-docs :not(pre) > code {
   @apply rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.85em] text-foreground;
   overflow-wrap: anywhere;

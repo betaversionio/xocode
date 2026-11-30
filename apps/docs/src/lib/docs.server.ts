@@ -7,7 +7,8 @@
  * Markdown conventions (also documented in docs/README.md):
  * - Frontmatter: title, description, icon (a @betaversion/icons-react name), keywords.
  * - `## Heading {#custom-id}` sets an explicit anchor.
- * - ```bash title="file"``` fenced code; bash blocks get `$` prompts.
+ * - ```yaml title="file"``` fenced code, highlighted by Shiki at build time; bash blocks get
+ *   `$` prompts, and a fence without a language is plain text.
  * - `> [!NOTE]`, `> [!TIP] Optional title`, `> [!WARNING]` callouts.
  * - `![alt](./images/x.png "caption")` on its own line becomes a framed screenshot (docs/images/).
  * - `[text](./other-page.md#anchor)` links to another page.
@@ -23,6 +24,7 @@ import { visit, SKIP } from "unist-util-visit";
 import type { Root as MdRoot, Text as MdText } from "mdast";
 import type { Element, ElementContent, Root as HRoot, RootContent } from "hast";
 import meta from "../../../../docs/_meta.json";
+import { highlight, trimCode } from "./highlight.server";
 
 // The Markdown sources and the screenshots they reference, imported through Vite so dev
 // reloads on edit and the build fingerprints the images.
@@ -95,7 +97,7 @@ function remarkHeadingIds() {
   };
 }
 
-/** Fenced code → <codeblock data-lang data-title data-code>, rendered by the Code component. */
+/** Fenced code → <codeblock data-lang data-title>, highlighted by rehypeHighlight and rendered by the Code component. */
 function remarkCodeBlocks() {
   return (tree: MdRoot) => {
     visit(tree, "code", (node, index, parent) => {
@@ -107,7 +109,7 @@ function remarkCodeBlocks() {
         type: "codeblock",
         data: {
           hName: "codeblock",
-          hProperties: { dataLang: node.lang ?? "bash", ...(title ? { dataTitle: title } : {}) },
+          hProperties: { dataLang: node.lang ?? "text", ...(title ? { dataTitle: title } : {}) },
           hChildren: [{ type: "text", value: node.value }],
         },
       } as unknown as (typeof parent.children)[number];
@@ -222,6 +224,23 @@ function rehypeDocs() {
   };
 }
 
+/** Highlights each <codeblock>, keeping the raw source in data-code for the copy button. */
+function rehypeHighlight() {
+  return async (tree: HRoot) => {
+    const blocks: Element[] = [];
+    visit(tree, "element", (node) => {
+      if (node.tagName === "codeblock") blocks.push(node);
+    });
+    await Promise.all(
+      blocks.map(async (node) => {
+        const code = trimCode(textOf(node));
+        node.properties.dataCode = code;
+        node.children = await highlight(code, String(node.properties.dataLang));
+      }),
+    );
+  };
+}
+
 const textOf = (node: ElementContent): string =>
   node.type === "text" ? node.value : node.type === "element" ? node.children.map(textOf).join("") : "";
 
@@ -234,7 +253,8 @@ const processor = unified()
   .use(remarkRehype, { allowDangerousHtml: true })
   .use(rehypeRaw)
   .use(rehypeSlug)
-  .use(rehypeDocs);
+  .use(rehypeDocs)
+  .use(rehypeHighlight);
 
 export async function loadPage(slug: string) {
   const index = pages.findIndex((p) => p.slug === slug);

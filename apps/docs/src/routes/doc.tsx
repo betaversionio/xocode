@@ -47,8 +47,8 @@ function DocLink({ href = "", children, ...rest }: Props & { href?: string }) {
 
 function CodeBlock(props: Props) {
   return (
-    <Code lang={props["data-lang"] as string} title={props["data-title"] as string | undefined}>
-      {String(props.children ?? "")}
+    <Code code={props["data-code"] as string} lang={props["data-lang"] as string} title={props["data-title"] as string | undefined}>
+      {props.children}
     </Code>
   );
 }

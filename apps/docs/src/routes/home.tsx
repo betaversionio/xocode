@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { Link } from "react-router";
+import { Fragment, useState } from "react";
+import { jsx, jsxs } from "react/jsx-runtime";
+import { Link, useLoaderData } from "react-router";
+import { toJsxRuntime } from "hast-util-to-jsx-runtime";
 import { ArrowRight, Check, Copy } from "lucide-react";
 import {
   DeveloperApi,
@@ -15,6 +17,7 @@ import { TopBar } from "@/components/layout";
 import { GithubIcon } from "@/components/github-icon";
 import { Logo } from "@/components/logo";
 import { Code } from "@/components/ui";
+import { highlight, trimCode } from "@/lib/highlight.server";
 
 const INSTALL = "npm i -g @betaversion/xo";
 const GITHUB = "https://github.com/betaversionio/xocode";
@@ -44,6 +47,47 @@ steps:
     with:
       file: src/components/index.ts
       content: "export * from './{{ kebabCase inputs.name }}';"`;
+
+const SNIPPETS = {
+  quickstart: {
+    title: "terminal",
+    lang: "bash",
+    code: `xo @github/betaversionio/xocode/examples/monorepo --dir my-app
+cd my-app
+xo @github/betaversionio/xocode/examples/next-app --dry-run   # preview
+xo @github/betaversionio/xocode/examples/next-app             # apps/web
+xo undo                                                       # roll it back`,
+  },
+  workflow: { title: "workflow.yaml", lang: "yaml", code: WORKFLOW },
+  skill: {
+    title: "terminal",
+    lang: "bash",
+    code: `xo skill install            # ~/.claude/skills/xo
+xo skill print > SKILL.md   # for other agents`,
+  },
+};
+type SnippetName = keyof typeof SNIPPETS;
+
+/** Highlights the page's snippets at build time. */
+export async function loader() {
+  const entries = await Promise.all(
+    Object.entries(SNIPPETS).map(async ([name, s]) => {
+      const code = trimCode(s.code);
+      return [name, { code, lines: await highlight(code, s.lang) }] as const;
+    }),
+  );
+  return Object.fromEntries(entries) as Record<SnippetName, { code: string; lines: Awaited<ReturnType<typeof highlight>> }>;
+}
+
+function Snippet({ name }: { name: SnippetName }) {
+  const { code, lines } = useLoaderData<typeof loader>()[name];
+  const s = SNIPPETS[name];
+  return (
+    <Code code={code} title={s.title} lang={s.lang}>
+      {toJsxRuntime({ type: "root", children: lines }, { Fragment, jsx, jsxs })}
+    </Code>
+  );
+}
 
 function CopyCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
@@ -169,11 +213,7 @@ export default function Home() {
           <div className="relative mx-auto mt-14 max-w-3xl text-left animate-rise" style={{ animationDelay: "320ms" }}>
             <div className="absolute -inset-4 rounded-3xl bg-primary/10 blur-2xl" />
             <div className="relative">
-              <Code title="terminal">{`xo @github/betaversionio/xocode/examples/monorepo --dir my-app
-cd my-app
-xo @github/betaversionio/xocode/examples/next-app --dry-run   # preview
-xo @github/betaversionio/xocode/examples/next-app             # apps/web
-xo undo                                                       # roll it back`}</Code>
+              <Snippet name="quickstart" />
             </div>
           </div>
         </div>
@@ -219,9 +259,7 @@ xo undo                                                       # roll it back`}</
           </Link>
         </div>
         <div className="min-w-0 lg:col-span-3">
-          <Code title="workflow.yaml" lang="yaml">
-            {WORKFLOW}
-          </Code>
+          <Snippet name="workflow" />
         </div>
       </section>
 
@@ -239,8 +277,7 @@ xo undo                                                       # roll it back`}</
           </Link>
         </div>
         <div className="min-w-0 lg:order-1 lg:col-span-3">
-          <Code title="terminal">{`xo skill install            # ~/.claude/skills/xo
-xo skill print > SKILL.md   # for other agents`}</Code>
+          <Snippet name="skill" />
         </div>
       </section>
 
