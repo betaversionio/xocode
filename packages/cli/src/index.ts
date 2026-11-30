@@ -25,6 +25,7 @@ import { readGlobalConfig, getConfigValue, setConfigValue, unsetConfigValue, CON
 
 declare const __PKG_VERSION__: string;
 const PACKAGE = "@betaversion/xo";
+const OLD_PACKAGE = "@xo-code/cli"; // previous npm name
 
 const program = new Command();
 
@@ -382,9 +383,28 @@ program
   .description("Update xo to the latest version")
   .action(async () => {
     try {
+      // A dev build linked from a checkout (`npm link` / `pnpm link:cli`) isn't under node_modules;
+      // installing over it fails (the `xo` bin is taken) and would replace your local build anyway.
+      const self = fs.realpathSync(process.argv[1] ?? "");
+      if (!self.split(path.sep).includes("node_modules")) {
+        const repo = path.resolve(path.dirname(self), "../../..");
+        console.log(chalk.yellow(`This xo is a local build linked from ${repo}.`));
+        console.log(chalk.dim(`  Update it with: git pull && pnpm link:cli   (in that repo)`));
+        console.log(chalk.dim(`  Or switch to the npm release: npm unlink -g ${PACKAGE} && npm install -g ${PACKAGE}`));
+        return;
+      }
+
       const latest = await latestVersion();
       if (!isNewer(latest, __PKG_VERSION__)) return console.log(chalk.green(`✔ Already on the latest (${__PKG_VERSION__})`));
       console.log(`Updating ${__PKG_VERSION__} → ${chalk.green(latest)}`);
+      // The CLI used to be published as @xo-code/cli; it owns the same `xo` bin, so remove it first.
+      try {
+        execSync(`npm ls -g ${OLD_PACKAGE} --depth=0`, { stdio: "ignore" });
+        console.log(chalk.dim(`  Removing the old ${OLD_PACKAGE} package…`));
+        execSync(`npm uninstall -g ${OLD_PACKAGE}`, { stdio: "inherit" });
+      } catch {
+        // not installed
+      }
       execSync(`npm install -g ${PACKAGE}@${latest}`, { stdio: "inherit" });
     } catch (err) {
       fail(err);
